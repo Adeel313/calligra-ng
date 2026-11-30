@@ -1680,6 +1680,22 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         m_view->mainWindow()->dockerManager()->removeToolOptionsDocker();
         dynamic_cast<KoCanvasObserverBase *>(modeBox)->setObservedCanvas(m_canvas);
 
+        if (KWTextFrameSet *frameSet = m_view->kwdocument()->mainFrameSet()) {
+            if (KoTextEditor *editor = KoTextDocument(frameSet->document()).textEditor()) {
+                connect(editor, &KoTextEditor::paragraphInserted, modeBox, [this, editor, modeBox](int previousOutlineLevel) {
+                    if (previousOutlineLevel <= 0
+                        || editor != KoTextEditor::getTextEditorFromCanvas(m_canvas)
+                        || editor->blockFormat().intProperty(KoParagraphStyle::OutlineLevel) > 0) {
+                        return;
+                    }
+                    if (QWidget *ribbonBox = modeBox->findChild<QWidget *>(QStringLiteral("wordsRibbon"))) {
+                        QMetaObject::invokeMethod(ribbonBox, "showToolTab", Qt::DirectConnection,
+                                                  Q_ARG(QString, QStringLiteral("TextToolFactory_ID")));
+                    }
+                });
+            }
+        }
+
         populateFilePageLater(filePage, m_view->mainWindow(), m_view->actionCollection(), 20);
 
         // Give the ribbon commands the shared, colour-tinted icons. The text

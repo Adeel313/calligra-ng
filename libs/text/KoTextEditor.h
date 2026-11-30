@@ -543,6 +543,7 @@ public:
 
 Q_SIGNALS:
     void cursorPositionChanged();
+    void paragraphInserted(int previousOutlineLevel);
     void textFormatChanged();
     void characterStyleApplied(KoCharacterStyle *style);
     void paragraphStyleApplied(KoParagraphStyle *style);

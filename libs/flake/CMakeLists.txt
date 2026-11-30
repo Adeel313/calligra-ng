@@ -43,6 +43,8 @@ set(flake_SRCS
     KoShapePaintingContext.cpp
     KoShapePainter.cpp
     KoFrameShape.cpp
+    KoImageShape.cpp
+    KoMediaShape.cpp
     KoUnavailShape.cpp
     KoMarkerData.cpp
     KoMarker.cpp

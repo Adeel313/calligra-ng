@@ -562,6 +562,7 @@ void KWDocument::initEmpty()
     parag->setLineHeightPercent(100);
     parag->setLineSpacingFromFont(true);
     styleManager->add(parag);
+    const int normalStyleId = parag->styleId();
 
     parag = new KoParagraphStyle();
     parag->setName(i18n("Heading 1"));
@@ -569,6 +570,7 @@ void KWDocument::initEmpty()
     parag->setFontWeight(QFont::Bold);
     parag->setForeground(QBrush(QColor(QStringLiteral("#2F5496"))));
     parag->setOutlineLevel(1);
+    parag->setNextStyle(normalStyleId);
     styleManager->add(parag);
 
     parag = new KoParagraphStyle();
@@ -577,6 +579,7 @@ void KWDocument::initEmpty()
     parag->setFontWeight(QFont::Bold);
     parag->setForeground(QBrush(QColor(QStringLiteral("#2F5496"))));
     parag->setOutlineLevel(2);
+    parag->setNextStyle(normalStyleId);
     styleManager->add(parag);
 
     parag = new KoParagraphStyle();
@@ -585,6 +588,7 @@ void KWDocument::initEmpty()
     parag->setFontWeight(QFont::Bold);
     parag->setForeground(QBrush(QColor(QStringLiteral("#1F3763"))));
     parag->setOutlineLevel(3);
+    parag->setNextStyle(normalStyleId);
     styleManager->add(parag);
 
     parag = new KoParagraphStyle();

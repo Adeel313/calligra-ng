@@ -11,7 +11,8 @@
 class FLAKE_EXPORT KoMediaShape
 {
 public:
-    virtual ~KoMediaShape() = default;
+    KoMediaShape();
+    virtual ~KoMediaShape();
     virtual QByteArray mediaData() const = 0;
     virtual QString mediaFileName() const = 0;
     virtual QString mediaMimeType() const = 0;

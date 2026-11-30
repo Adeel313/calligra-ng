@@ -9,7 +9,8 @@
 class FLAKE_EXPORT KoImageShape
 {
 public:
-    virtual ~KoImageShape() = default;
+    KoImageShape();
+    virtual ~KoImageShape();
     /// Visible source rectangle, expressed as fractions of the original image.
     virtual QRectF cropRect() const = 0;
 };

@@ -1531,6 +1531,7 @@ void KoTextEditor::newLine()
         KUndo2Command *topCommand = beginEditBlock(kundo2_i18n("New Paragraph"));
         deleteChar(false, topCommand);
     }
+    const int previousOutlineLevel = d->caret.blockFormat().intProperty(KoParagraphStyle::OutlineLevel);
     d->caret.beginEditBlock();
 
     d->newLine(nullptr);
@@ -1544,6 +1545,7 @@ void KoTextEditor::newLine()
     }
 
     Q_EMIT cursorPositionChanged();
+    Q_EMIT paragraphInserted(previousOutlineLevel);
 }
 
 class WithinSelectionVisitor : public KoTextVisitor

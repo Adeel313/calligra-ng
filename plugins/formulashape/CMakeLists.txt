@@ -102,14 +102,12 @@ set( formulashape_PART_SRCS
    FormulaPart.cpp
 )
 
-if (NOT MSVC AND NOT (WIN32 AND "${CMAKE_CXX_COMPILER_ID}" STREQUAL "Intel"))
 set (formulashape_PART_SRCS
    ${formulashape_PART_SRCS}
    # itexToMML files
    ${ITEXTOMML_SOURCE_DIR}/lex.yy.c
    ${ITEXTOMML_SOURCE_DIR}/y.tab.c
 )
-endif ()
 
 ki18n_wrap_ui( formulashape_PART_SRCS
     FormulaToolEditWidget.ui
