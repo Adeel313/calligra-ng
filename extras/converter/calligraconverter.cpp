@@ -157,10 +157,10 @@ bool convert(const QUrl &uIn, const QString &inputFormat, const QUrl &uOut, cons
     Q_UNUSED(inputFormat);
 
     KoFilter::ConversionStatus status = KoFilter::OK;
-    KoFilterManager *manager = new KoFilterManager(uIn.path());
+    KoFilterManager *manager = new KoFilterManager(uIn.isLocalFile() ? uIn.toLocalFile() : uIn.path());
     manager->setBatchMode(batch);
     QByteArray mime(outputFormat.toLatin1());
-    status = manager->exportDocument(uOut.path(), mime);
+    status = manager->exportDocument(uOut.isLocalFile() ? uOut.toLocalFile() : uOut.path(), mime);
     delete manager;
 
     return status == KoFilter::OK;

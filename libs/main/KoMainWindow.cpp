@@ -977,7 +977,8 @@ bool KoMainWindow::saveDocument(bool saveas, bool silent, int specialOutputFlag)
             QByteArray outputFormat = _native_format;
 
             if (!specialOutputFlag) {
-                QMimeType mime = QMimeDatabase().mimeTypeForUrl(newURL);
+                // The destination may already contain a different format.
+                QMimeType mime = QMimeDatabase().mimeTypeForFile(newURL.path(), QMimeDatabase::MatchExtension);
                 outputFormat = mime.name().toLatin1();
             }
 

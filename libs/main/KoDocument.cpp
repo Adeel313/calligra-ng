@@ -1598,13 +1598,13 @@ bool KoDocument::openFile()
     if (ok) {
         setMimeTypeAfterLoading(typeName);
 
-        // Content detection lets Sheets open an ODS package named .xlsx. Keep
-        // using ODS for loading, but make the next Save produce actual XLSX
-        // rather than silently writing another ODS package under that name.
-        const QByteArray xlsxMime("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        if (typeName == QLatin1String("application/vnd.oasis.opendocument.spreadsheet")
-            && QMimeDatabase().mimeTypeForFile(url().path(), QMimeDatabase::MatchExtension).name() == QString::fromLatin1(xlsxMime)) {
-            setOutputMimeType(xlsxMime);
+        // Older saves could leave an ODF package under an OOXML filename.
+        // Use the detected format to load it and the suffix to save it.
+        const QByteArray detectedType = typeName.toLatin1();
+        const QByteArray officeType = koDefaultSaveMimeType(detectedType);
+        if (detectedType == nativeFormatMimeType() && officeType != detectedType
+            && QMimeDatabase().mimeTypeForFile(url().path(), QMimeDatabase::MatchExtension).name() == QString::fromLatin1(officeType)) {
+            setOutputMimeType(officeType);
             setConfirmNonNativeSave(false, true);
             setConfirmNonNativeSave(true, true);
         }
