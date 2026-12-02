@@ -217,6 +217,7 @@ public:
     QStringList topDockers;
     KActionMenu *dockWidgetMenu;
     QMap<QDockWidget *, bool> dockWidgetVisibilityMap;
+    QByteArray dockStateAtClose;
     KoDockerManager *dockerManager;
     QList<QDockWidget *> dockWidgets;
     QByteArray m_dockerStateBeforeHiding;
@@ -396,7 +397,7 @@ KoMainWindow::~KoMainWindow()
 {
     KConfigGroup cfg(KSharedConfig::openConfig(), "MainWindow");
     cfg.writeEntry("ko_geometry", saveGeometry().toBase64());
-    cfg.writeEntry("ko_windowstate", saveState().toBase64());
+    cfg.writeEntry("ko_windowstate", (d->dockStateAtClose.isNull() ? saveState() : d->dockStateAtClose).toBase64());
 
     // Explicitly delete the docker manager to ensure that it is deleted before the dockers
     delete d->dockerManager;
@@ -514,6 +515,11 @@ void KoMainWindow::setRootDocument(KoDocument *doc, KoPart *part, bool deletePre
 
     setActivePart(d->rootPart, d->rootView);
     Q_EMIT restoringDone();
+
+    if (!d->progress) {
+        // Restoring the window can show its separate progress bar while it is empty.
+        statusBar()->hide();
+    }
 
     delete oldRootView;
 
@@ -854,6 +860,11 @@ bool KoMainWindow::exportConfirmation(const QByteArray &outputFormat)
 
 bool KoMainWindow::saveDocument(bool saveas, bool silent, int specialOutputFlag)
 {
+    return saveDocumentImpl(saveas, silent, specialOutputFlag, false);
+}
+
+bool KoMainWindow::saveDocumentImpl(bool saveas, bool silent, int specialOutputFlag, bool confirmedOnClose)
+{
     if (!d->rootDocument || !d->rootPart) {
         return true;
     }
@@ -1056,7 +1067,7 @@ bool KoMainWindow::saveDocument(bool saveas, bool silent, int specialOutputFlag)
         }
     } else { // saving
 
-        bool needConfirm = d->rootDocument->confirmNonNativeSave(false) && !d->rootDocument->isNativeFormat(oldOutputFormat);
+        const bool needConfirm = !confirmedOnClose && d->rootDocument->confirmNonNativeSave(false) && !d->rootDocument->isNativeFormat(oldOutputFormat);
 
         if (!needConfirm || (needConfirm && exportConfirmation(oldOutputFormat /* not so old :) */))) {
             // be sure d->rootDocument has the correct outputMimeType!
@@ -1105,11 +1116,9 @@ void KoMainWindow::closeEvent(QCloseEvent *e)
         saveWindowSettings();
         if (d->noCleanup)
             return;
+        // Preserve the dock layout without showing floating panels again during teardown.
+        d->dockStateAtClose = saveState();
         setRootDocument(nullptr);
-        if (!d->dockWidgetVisibilityMap.isEmpty()) { // re-enable dockers for persistency
-            foreach (QDockWidget *dockWidget, d->dockWidgetsMap)
-                dockWidget->setVisible(d->dockWidgetVisibilityMap.value(dockWidget));
-        }
     } else {
         e->setAccepted(false);
     }
@@ -1180,12 +1189,10 @@ bool KoMainWindow::queryClose()
                                                        KStandardGuiItem::discard());
 
         switch (res) {
-        case KMessageBox::PrimaryAction: {
-            bool isNative = (d->rootDocument->outputMimeType() == d->rootDocument->nativeFormatMimeType());
-            if (!saveDocument(!isNative))
+        case KMessageBox::PrimaryAction:
+            if (!saveDocumentImpl(false, false, 0, true))
                 return false;
             break;
-        }
         case KMessageBox::SecondaryAction:
             rootDocument()->removeAutoSaveFiles();
             rootDocument()->setModified(false); // Now when queryClose() is called by closeEvent it won't do anything.
@@ -1600,14 +1607,6 @@ void KoMainWindow::slotProgress(int value)
         return;
     }
     if (d->firstTime || !d->progress) {
-        // The statusbar might not even be created yet.
-        // So check for that first, and create it if necessary
-        QStatusBar *bar = findChild<QStatusBar *>();
-        if (!bar) {
-            statusBar()->show();
-            QApplication::sendPostedEvents(this, QEvent::ChildAdded);
-        }
-
         if (d->progress) {
             statusBar()->removeWidget(d->progress);
             delete d->progress;
@@ -1619,6 +1618,7 @@ void KoMainWindow::slotProgress(int value)
         d->progress->setRange(0, 100);
         statusBar()->addPermanentWidget(d->progress);
         d->progress->show();
+        statusBar()->show();
         d->firstTime = false;
     }
     if (!d->progress.isNull()) {

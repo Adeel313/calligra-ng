@@ -18,11 +18,13 @@
 #include <QModelIndex>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPointer>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QToolTip>
 #include <QVersionNumber>
+#include <QtMath>
 
 #include <KLocalizedString>
 
@@ -52,6 +54,9 @@ QSize KoDocumentSectionDelegate::sizeHint(const QStyleOptionViewItem &option, co
 {
     switch (d->view->displayMode()) {
     case View::ThumbnailMode: {
+        if (d->view->property("numberedSlideThumbnails").toBool()) {
+            return QSize(availableWidth(), slideThumbnailRect(index).height() + 20);
+        }
         const int height = thumbnailHeight(option, index) + textBoxHeight(option) + d->margin * 2;
         return QSize(availableWidth(), height);
     }
@@ -66,6 +71,33 @@ QSize KoDocumentSectionDelegate::sizeHint(const QStyleOptionViewItem &option, co
 
 void KoDocumentSectionDelegate::paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &index) const
 {
+    if (d->view->displayMode() == View::ThumbnailMode && d->view->property("numberedSlideThumbnails").toBool()) {
+        const QRect preview = slideThumbnailRect(index).translated(o.rect.topLeft());
+        const bool selected = o.state.testFlag(QStyle::State_Selected);
+        const QColor accent = o.palette.color(QPalette::Highlight);
+        const int resolution = qCeil(qMax(preview.width(), preview.height()) * p->device()->devicePixelRatioF());
+        const QImage image = index.data(int(Model::BeginThumbnailRole) + resolution).value<QImage>();
+
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setRenderHint(QPainter::SmoothPixmapTransform);
+        p->setFont(o.font);
+        p->setPen(selected ? accent : o.palette.color(QPalette::Text));
+        p->drawText(QRect(o.rect.left() + 4, preview.top(), 22, o.fontMetrics.height()), Qt::AlignHCenter, QString::number(index.row() + 1));
+
+        QPainterPath outline;
+        outline.addRoundedRect(QRectF(preview), 4, 4);
+        p->save();
+        p->setClipPath(outline, Qt::IntersectClip);
+        p->drawImage(preview, image);
+        p->restore();
+        if (selected) {
+            p->strokePath(outline, QPen(accent, 2));
+        }
+        p->restore();
+        return;
+    }
+
     p->save();
     {
         QStyleOptionViewItem option = getOptions(o, index);
@@ -296,6 +328,16 @@ int KoDocumentSectionDelegate::thumbnailHeight(const QStyleOptionViewItem &optio
 int KoDocumentSectionDelegate::availableWidth() const
 {
     return d->view->width(); // not viewport()->width(), otherwise we get infinite scrollbar addition/removal!
+}
+
+QRect KoDocumentSectionDelegate::slideThumbnailRect(const QModelIndex &index) const
+{
+    const int left = 30;
+    const int right = 12 + d->view->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, d->view);
+    const int width = qMax(1, availableWidth() - left - right);
+    const QSize page = index.data(Qt::SizeHintRole).toSize();
+    const int height = page.isEmpty() ? width : qMax(1, qRound(qreal(width) * page.height() / page.width()));
+    return QRect(left, 10, width, height);
 }
 
 int KoDocumentSectionDelegate::textBoxHeight(const QStyleOptionViewItem &option) const

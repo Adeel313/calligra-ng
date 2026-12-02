@@ -333,6 +333,7 @@ public Q_SLOTS:
      *         but restore the original URL in slotFileSaveAs)
      */
     bool saveDocument(bool saveas = false, bool silent = false, int specialOutputFlag = 0);
+    bool saveDocumentImpl(bool saveas, bool silent, int specialOutputFlag, bool confirmedOnClose);
 
 private:
     /**

@@ -52,11 +52,13 @@ TestCursor.cpp
    ../KoFormulaShape.cpp
    ../FormulaDocument.cpp
    ../FormulaRibbonWidgets.cpp
+   ../FormulaLinearInput.cpp
    ../FormulaToolEditWidget.cpp
    ../FormulaCommandUpdate.cpp
    ../KoFormulaShapeFactory.cpp
    ../KoFormulaTool.cpp
    ../FormulaCommand.cpp
+   ${ITEXTOMML_SOURCES}
 )
 if(NOT WIN32)
 set(TestCursor_SRCS
@@ -70,5 +72,5 @@ qt_wrap_ui( TestCursor_SRCS
 
 formulashape_add_unit_test(Cursor
     ${TestCursor_SRCS}
-    LINK_LIBRARIES koformula KF6::KIOWidgets Qt6::Test
+    LINK_LIBRARIES koformula KF6::KIOWidgets Qt6::Test ${M2MML_TOOL_LIBRARIES}
 )

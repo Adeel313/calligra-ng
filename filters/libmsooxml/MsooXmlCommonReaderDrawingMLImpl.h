@@ -4129,9 +4129,13 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_tile()
 
 */
 //! @todo support all elements
-KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_srcRect()
+KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_srcRect(bool preservePictureCrop)
 {
     READ_PROLOGUE
+
+#ifndef PPTXXMLSLIDEREADER_CPP
+    Q_UNUSED(preservePictureCrop);
+#endif
 
     const QXmlStreamAttributes attrs(attributes());
     TRY_READ_ATTR_WITHOUT_NS(b)
@@ -4158,6 +4162,22 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_srcRect()
 
             QImage image;
             m_context->import->imageFromFile(m_recentDestName, image);
+
+#ifdef PPTXXMLSLIDEREADER_CPP
+            if (preservePictureCrop && m_currentDrawStyle && !image.isNull() && !m_xlinkHref.isEmpty()) {
+                // Keep the encoded picture and pass the crop to PictureShape via its ODF style.
+                const auto points = [](int pixels, int dotsPerMeter) {
+                    return dotsPerMeter ? (pixels * 72.0 / 0.0254) / dotsPerMeter : pixels / 72.0;
+                };
+                const qreal width = points(image.width(), image.dotsPerMeterX());
+                const qreal height = points(image.height(), image.dotsPerMeterY());
+                m_currentDrawStyle->addProperty(
+                    "fo:clip",
+                    QStringLiteral("rect(%1pt, %2pt, %3pt, %4pt)").arg(tReal * height).arg(rReal * width).arg(bReal * height).arg(lReal * width));
+                readNext();
+                READ_EPILOGUE
+            }
+#endif
 
             // first copy the part we are interested in and then to the conversation what may
             // save us some bytes and circles when the copy is way smaller then the original
@@ -4410,7 +4430,11 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_blipFill(blipFillCaller c
             TRY_READ_IF(blip)
             ELSE_TRY_READ_IF(stretch)
             ELSE_TRY_READ_IF(tile)
+#ifdef PPTXXMLSLIDEREADER_CPP
+            else if (isElement(QUALIFIED_NAME(srcRect))){RETURN_IF_ERROR(read_srcRect(caller == blipFill_pic))}
+#else
             ELSE_TRY_READ_IF(srcRect)
+#endif
             ELSE_WRONG_FORMAT
         }
     }

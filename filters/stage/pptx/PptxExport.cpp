@@ -52,23 +52,24 @@
 #include "pagelayout/KPrPlaceholder.h"
 
 #include <KPluginFactory>
-#include <QBuffer>
-#include <QImage>
+#include <KoTableColumnAndRowStyleManager.h>
+#include <KoTableColumnStyle.h>
 #include <QAbstractItemModel>
+#include <QBuffer>
+#include <QCryptographicHash>
 #include <QHash>
-#include <QPainterPath>
+#include <QImage>
 #include <QLinearGradient>
+#include <QPainterPath>
 #include <QSet>
 #include <QTextBlock>
 #include <QTextCharFormat>
+#include <QTextCursor>
 #include <QTextDocument>
+#include <QTextDocumentFragment>
 #include <QTextFragment>
 #include <QTextList>
 #include <QTextTable>
-#include <QTextCursor>
-#include <KoTableColumnAndRowStyleManager.h>
-#include <KoTableColumnStyle.h>
-#include <QTextDocumentFragment>
 #include <QUuid>
 #include <QXmlStreamWriter>
 
@@ -135,7 +136,7 @@ struct SlideObject {
     int mediaRelationshipId = 0;
     int mediaEmbedRelationshipId = 0;
     QHash<QString, int> hyperlinkIds;
-    int imageId = 0;
+    QString imagePart;
     int chartId = 0;
     int relationshipId = 0;
     int objectId = 0;
@@ -838,8 +839,8 @@ void writeTextBody(QXmlStreamWriter &xml, const SlideObject &object, QTextDocume
                 xml.writeEmptyElement(QStringLiteral("a:hlinkClick"));
                 xml.writeAttribute(QStringLiteral("r:id"), QStringLiteral("rId%1").arg(object.hyperlinkIds.value(hyperlink)));
             }
-            xml.writeEndElement(); xml.writeStartElement(QStringLiteral("a:t"));
-            if (lines.at(line).startsWith(QLatin1Char(' ')) || lines.at(line).endsWith(QLatin1Char(' '))) xml.writeAttribute(QStringLiteral("xml:space"), QStringLiteral("preserve"));
+            xml.writeEndElement();
+            xml.writeStartElement(QStringLiteral("a:t"));
             xml.writeCharacters(lines.at(line)); xml.writeEndElement(); xml.writeEndElement();
             }
         }
@@ -1031,15 +1032,48 @@ void writeObjectXml(QXmlStreamWriter &xml, const SlideObject &object, int imageR
         xml.writeStartElement(QStringLiteral("p:spPr")); xml.writeStartElement(QStringLiteral("a:xfrm")); if (mappedPath.isEmpty() && qIsFinite(rotation) && !qFuzzyIsNull(rotation)) xml.writeAttribute(QStringLiteral("rot"), QString::number(qRound64(rotation * 60000.0))); if (mappedPath.isEmpty() && transform.determinant() < 0) xml.writeAttribute(QStringLiteral("flipV"), QStringLiteral("1")); xml.writeEmptyElement(QStringLiteral("a:off")); xml.writeAttribute(QStringLiteral("x"), QString::number(x)); xml.writeAttribute(QStringLiteral("y"), QString::number(y)); xml.writeEmptyElement(QStringLiteral("a:ext")); xml.writeAttribute(QStringLiteral("cx"), QString::number(cx)); xml.writeAttribute(QStringLiteral("cy"), QString::number(cy)); xml.writeEndElement(); xml.writeStartElement(QStringLiteral("a:prstGeom")); xml.writeAttribute(QStringLiteral("prst"), QStringLiteral("rect")); xml.writeEmptyElement(QStringLiteral("a:avLst")); xml.writeEndElement(); xml.writeEndElement(); xml.writeEndElement();
         return;
     }
-    const QString shapeTag = object.connector ? QStringLiteral("p:cxnSp") : QStringLiteral("p:sp");
+    // PowerPoint accepts preset geometry on connectors. Keep custom routes as freeform paths.
+    const bool straightConnector = object.connector && mappedPath.elementCount() == 2 && mappedPath.elementAt(1).isLineTo();
+    const QString shapeTag = straightConnector ? QStringLiteral("p:cxnSp") : QStringLiteral("p:sp");
     xml.writeStartElement(shapeTag);
-    xml.writeStartElement(object.connector ? QStringLiteral("p:nvCxnSpPr") : QStringLiteral("p:nvSpPr")); xml.writeEmptyElement(QStringLiteral("p:cNvPr")); xml.writeAttribute(QStringLiteral("id"), QString::number(object.objectId)); xml.writeAttribute(QStringLiteral("name"), shape->name().isEmpty() ? QStringLiteral("Shape %1").arg(object.objectId) : shape->name());
-    if (object.connector) { xml.writeEmptyElement(QStringLiteral("p:cNvCxnSpPr")); }
-    else { xml.writeEmptyElement(QStringLiteral("p:cNvSpPr")); }
+    xml.writeStartElement(straightConnector ? QStringLiteral("p:nvCxnSpPr") : QStringLiteral("p:nvSpPr"));
+    xml.writeEmptyElement(QStringLiteral("p:cNvPr"));
+    xml.writeAttribute(QStringLiteral("id"), QString::number(object.objectId));
+    xml.writeAttribute(QStringLiteral("name"), shape->name().isEmpty() ? QStringLiteral("Shape %1").arg(object.objectId) : shape->name());
+    xml.writeEmptyElement(straightConnector ? QStringLiteral("p:cNvCxnSpPr") : QStringLiteral("p:cNvSpPr"));
     xml.writeEmptyElement(QStringLiteral("p:nvPr")); xml.writeEndElement();
-    xml.writeStartElement(QStringLiteral("p:spPr")); xml.writeStartElement(QStringLiteral("a:xfrm")); if (mappedPath.isEmpty() && qIsFinite(rotation) && !qFuzzyIsNull(rotation)) xml.writeAttribute(QStringLiteral("rot"), QString::number(qRound64(rotation * 60000.0))); if (mappedPath.isEmpty() && transform.determinant() < 0) xml.writeAttribute(QStringLiteral("flipV"), QStringLiteral("1")); xml.writeEmptyElement(QStringLiteral("a:off")); xml.writeAttribute(QStringLiteral("x"), QString::number(x)); xml.writeAttribute(QStringLiteral("y"), QString::number(y)); xml.writeEmptyElement(QStringLiteral("a:ext")); xml.writeAttribute(QStringLiteral("cx"), QString::number(cx)); xml.writeAttribute(QStringLiteral("cy"), QString::number(cy)); xml.writeEndElement();
-    writePathGeometry(xml, shape, mappedPath); writeFillAndLine(xml, shape, object.imageFill ? imageRel : 0); xml.writeEndElement();
-    if (!object.connector) writeTextBody(xml, object);
+    xml.writeStartElement(QStringLiteral("p:spPr"));
+    xml.writeStartElement(QStringLiteral("a:xfrm"));
+    if (straightConnector) {
+        if (mappedPath.elementAt(0).x > mappedPath.elementAt(1).x)
+            xml.writeAttribute(QStringLiteral("flipH"), QStringLiteral("1"));
+        if (mappedPath.elementAt(0).y > mappedPath.elementAt(1).y)
+            xml.writeAttribute(QStringLiteral("flipV"), QStringLiteral("1"));
+    } else if (mappedPath.isEmpty()) {
+        if (qIsFinite(rotation) && !qFuzzyIsNull(rotation))
+            xml.writeAttribute(QStringLiteral("rot"), QString::number(qRound64(rotation * 60000.0)));
+        if (transform.determinant() < 0)
+            xml.writeAttribute(QStringLiteral("flipV"), QStringLiteral("1"));
+    }
+    xml.writeEmptyElement(QStringLiteral("a:off"));
+    xml.writeAttribute(QStringLiteral("x"), QString::number(x));
+    xml.writeAttribute(QStringLiteral("y"), QString::number(y));
+    xml.writeEmptyElement(QStringLiteral("a:ext"));
+    xml.writeAttribute(QStringLiteral("cx"), QString::number(cx));
+    xml.writeAttribute(QStringLiteral("cy"), QString::number(cy));
+    xml.writeEndElement();
+    if (straightConnector) {
+        xml.writeStartElement(QStringLiteral("a:prstGeom"));
+        xml.writeAttribute(QStringLiteral("prst"), QStringLiteral("line"));
+        xml.writeEmptyElement(QStringLiteral("a:avLst"));
+        xml.writeEndElement();
+    } else {
+        writePathGeometry(xml, shape, mappedPath);
+    }
+    writeFillAndLine(xml, shape, object.imageFill ? imageRel : 0);
+    xml.writeEndElement();
+    if (!straightConnector)
+        writeTextBody(xml, object);
     xml.writeEndElement();
 }
 
@@ -1431,6 +1465,8 @@ KoFilter::ConversionStatus PptxExport::convert(const QByteArray &from, const QBy
     QList<SlideObject> slideNotes;
     QList<int> notesRelationshipIds;
     int chartCount = 0;
+    QHash<QByteArray, QString> imagePartsByHash;
+    QMap<QString, QByteArray> imageParts;
     for (int pageIndex = 0; pageIndex < pages.size(); ++pageIndex) {
         KoPAPageBase *page = pages.at(pageIndex);
         QList<SlideObject> objects;
@@ -1455,9 +1491,20 @@ KoFilter::ConversionStatus PptxExport::convert(const QByteArray &from, const QBy
         QHash<QString, int> slideHyperlinkIds;
         for (SlideObject &object : objects) {
             object.slideNumber = pageIndex + 1;
-            if (!object.imageData.isEmpty()) object.imageId = ++nextImageId;
+            if (!object.imageData.isEmpty()) {
+                const QByteArray key = QCryptographicHash::hash(object.imageData, QCryptographicHash::Sha256) + object.imageSuffix.toLatin1();
+                auto part = imagePartsByHash.constFind(key);
+                if (part == imagePartsByHash.cend()) {
+                    object.imagePart = QStringLiteral("slide%1-image%2.%3").arg(pageIndex + 1).arg(++nextImageId).arg(object.imageSuffix);
+                    imagePartsByHash.insert(key, object.imagePart);
+                    imageParts.insert(object.imagePart, object.imageData);
+                } else {
+                    object.imagePart = part.value();
+                }
+            }
             if (!object.chartData.isEmpty()) object.chartId = ++chartCount;
-            if (object.imageId || object.chartId) object.relationshipId = nextRelationshipId++;
+            if (!object.imagePart.isEmpty() || object.chartId)
+                object.relationshipId = nextRelationshipId++;
             if (!object.mediaData.isEmpty() || !object.mediaExternalTarget.isEmpty()) {
                 object.mediaRelationshipId = nextRelationshipId++;
                 object.mediaEmbedRelationshipId = nextRelationshipId++;
@@ -1507,7 +1554,7 @@ KoFilter::ConversionStatus PptxExport::convert(const QByteArray &from, const QBy
     }
     const bool hasMasterPicture = !masterPictureData.isEmpty();
 
-    std::unique_ptr<KoStore> store(KoStore::createStore(m_chain->outputFile(), KoStore::Write, QByteArray(), KoStore::Zip));
+    std::unique_ptr<KoStore> store(KoStore::createStore(m_chain->outputFile(), KoStore::Write, QByteArray(), KoStore::Zip, false));
     if (!store) return CreationError;
     auto write = [&](const QString &name, const QByteArray &data) {
         if (addPart(store.get(), name, data)) return true;
@@ -1532,7 +1579,8 @@ KoFilter::ConversionStatus PptxExport::convert(const QByteArray &from, const QBy
         QSet<QString> imageSuffixes;
         for (const QList<SlideObject> &objects : slideObjects) {
             for (const SlideObject &object : objects) {
-                if (object.imageId) imageSuffixes.insert(object.imageSuffix);
+                if (!object.imagePart.isEmpty())
+                    imageSuffixes.insert(object.imageSuffix);
             }
         }
         if (hasMasterPicture) imageSuffixes.insert(masterPictureSuffix);
@@ -1551,6 +1599,11 @@ KoFilter::ConversionStatus PptxExport::convert(const QByteArray &from, const QBy
         for (const auto &part : parts) { xml.writeEmptyElement(QStringLiteral("Override")); xml.writeAttribute(QStringLiteral("PartName"), part.first); xml.writeAttribute(QStringLiteral("ContentType"), part.second); }
         for (int i = 0; i < layoutPartCount; ++i) { xml.writeEmptyElement(QStringLiteral("Override")); xml.writeAttribute(QStringLiteral("PartName"), QStringLiteral("/ppt/slideLayouts/slideLayout%1.xml").arg(i + 1)); xml.writeAttribute(QStringLiteral("ContentType"), QStringLiteral("application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml")); }
         if (hasNotes) { xml.writeEmptyElement(QStringLiteral("Override")); xml.writeAttribute(QStringLiteral("PartName"), QStringLiteral("/ppt/notesMasters/notesMaster1.xml")); xml.writeAttribute(QStringLiteral("ContentType"), QStringLiteral("application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml")); }
+        if (hasNotes) {
+            xml.writeEmptyElement(QStringLiteral("Override"));
+            xml.writeAttribute(QStringLiteral("PartName"), QStringLiteral("/ppt/theme/theme2.xml"));
+            xml.writeAttribute(QStringLiteral("ContentType"), QStringLiteral("application/vnd.openxmlformats-officedocument.theme+xml"));
+        }
         for (int i = 0; i < pages.size(); ++i) { xml.writeEmptyElement(QStringLiteral("Override")); xml.writeAttribute(QStringLiteral("PartName"), QStringLiteral("/ppt/slides/slide%1.xml").arg(i + 1)); xml.writeAttribute(QStringLiteral("ContentType"), QStringLiteral("application/vnd.openxmlformats-officedocument.presentationml.slide+xml")); }
         for (int i = 0; i < pages.size(); ++i) if (notesRelationshipIds[i]) { xml.writeEmptyElement(QStringLiteral("Override")); xml.writeAttribute(QStringLiteral("PartName"), QStringLiteral("/ppt/notesSlides/notesSlide%1.xml").arg(i + 1)); xml.writeAttribute(QStringLiteral("ContentType"), QStringLiteral("application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml")); }
         for (int i = 1; i <= chartCount; ++i) { xml.writeEmptyElement(QStringLiteral("Override")); xml.writeAttribute(QStringLiteral("PartName"), QStringLiteral("/ppt/charts/chart%1.xml").arg(i)); xml.writeAttribute(QStringLiteral("ContentType"), QStringLiteral("application/vnd.openxmlformats-officedocument.drawingml.chart+xml")); }
@@ -1607,6 +1660,10 @@ KoFilter::ConversionStatus PptxExport::convert(const QByteArray &from, const QBy
         }))) return CreationError;
     }
     if (hasMasterPicture && !writeMedia(QStringLiteral("ppt/media/master-image1.%1").arg(masterPictureSuffix), masterPictureData)) return CreationError;
+    for (auto part = imageParts.cbegin(); part != imageParts.cend(); ++part) {
+        if (!writeMedia(QStringLiteral("ppt/media/") + part.key(), part.value()))
+            return CreationError;
+    }
     if (!write(QStringLiteral("ppt/theme/theme1.xml"), themeXml())) return CreationError;
 
     for (int i = 0; i < pages.size(); ++i) {
@@ -1626,7 +1683,12 @@ KoFilter::ConversionStatus PptxExport::convert(const QByteArray &from, const QBy
                         if (!object.mediaExternalTarget.isEmpty()) xml.writeAttribute(QStringLiteral("TargetMode"), QStringLiteral("External"));
                     }
                 }
-                if (object.imageId) { xml.writeEmptyElement(QStringLiteral("Relationship")); xml.writeAttribute(QStringLiteral("Id"), QStringLiteral("rId%1").arg(object.relationshipId)); xml.writeAttribute(QStringLiteral("Type"), QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image")); xml.writeAttribute(QStringLiteral("Target"), QStringLiteral("../media/slide%1-image%2.%3").arg(i + 1).arg(object.imageId).arg(object.imageSuffix)); }
+                if (!object.imagePart.isEmpty()) {
+                    xml.writeEmptyElement(QStringLiteral("Relationship"));
+                    xml.writeAttribute(QStringLiteral("Id"), QStringLiteral("rId%1").arg(object.relationshipId));
+                    xml.writeAttribute(QStringLiteral("Type"), QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"));
+                    xml.writeAttribute(QStringLiteral("Target"), QStringLiteral("../media/") + object.imagePart);
+                }
                 if (object.chartId) { xml.writeEmptyElement(QStringLiteral("Relationship")); xml.writeAttribute(QStringLiteral("Id"), QStringLiteral("rId%1").arg(object.relationshipId)); xml.writeAttribute(QStringLiteral("Type"), QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart")); xml.writeAttribute(QStringLiteral("Target"), QStringLiteral("../charts/chart%1.xml").arg(object.chartId)); }
                 for (auto it = object.hyperlinkIds.cbegin(); it != object.hyperlinkIds.cend(); ++it) {
                     if (writtenHyperlinks.contains(it.value())) continue;
@@ -1642,8 +1704,9 @@ KoFilter::ConversionStatus PptxExport::convert(const QByteArray &from, const QBy
             xml.writeEndElement();
         }))) return CreationError;
         for (const SlideObject &object : objects)
-            if (!object.mediaData.isEmpty() && !writeMedia(QStringLiteral("ppt/media/slide%1-media%2.%3").arg(i+1).arg(object.objectId).arg(object.mediaSuffix), object.mediaData)) return CreationError;
-        for (const SlideObject &object : objects) if (object.imageId && !writeMedia(QStringLiteral("ppt/media/slide%1-image%2.%3").arg(i + 1).arg(object.imageId).arg(object.imageSuffix), object.imageData)) return CreationError;
+            if (!object.mediaData.isEmpty()
+                && !writeMedia(QStringLiteral("ppt/media/slide%1-media%2.%3").arg(i + 1).arg(object.objectId).arg(object.mediaSuffix), object.mediaData))
+                return CreationError;
         for (const SlideObject &object : objects) if (object.chartId && !write(QStringLiteral("ppt/charts/chart%1.xml").arg(object.chartId), object.chartData)) return CreationError;
         if (notesRelationshipIds[i]) {
             if (!write(QStringLiteral("ppt/notesSlides/notesSlide%1.xml").arg(i + 1), notesSlideXml(slideNotes[i], width, height))) return CreationError;
@@ -1657,10 +1720,16 @@ KoFilter::ConversionStatus PptxExport::convert(const QByteArray &from, const QBy
         Q_EMIT sigProgress((i + 1) * 100 / pages.size());
     }
     if (hasNotes) {
+        // PowerPoint requires a separate theme part for the notes master.
+        if (!write(QStringLiteral("ppt/theme/theme2.xml"), themeXml()))
+            return CreationError;
         if (!write(QStringLiteral("ppt/notesMasters/notesMaster1.xml"), notesMasterXml())) return CreationError;
         if (!write(QStringLiteral("ppt/notesMasters/_rels/notesMaster1.xml.rels"), xmlPart([](QXmlStreamWriter &xml) {
             xml.writeStartElement(QStringLiteral("Relationships")); xml.writeDefaultNamespace(QStringLiteral("http://schemas.openxmlformats.org/package/2006/relationships"));
-            xml.writeEmptyElement(QStringLiteral("Relationship")); xml.writeAttribute(QStringLiteral("Id"), QStringLiteral("rId1")); xml.writeAttribute(QStringLiteral("Type"), QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme")); xml.writeAttribute(QStringLiteral("Target"), QStringLiteral("../theme/theme1.xml"));
+            xml.writeEmptyElement(QStringLiteral("Relationship"));
+            xml.writeAttribute(QStringLiteral("Id"), QStringLiteral("rId1"));
+            xml.writeAttribute(QStringLiteral("Type"), QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"));
+            xml.writeAttribute(QStringLiteral("Target"), QStringLiteral("../theme/theme2.xml"));
             xml.writeEndElement();
         }))) return CreationError;
     }

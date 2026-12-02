@@ -6,9 +6,10 @@
 
 #include "KoPAViewModeNormal.h"
 
-#include <QKeyEvent>
 #include <QApplication>
+#include <QKeyEvent>
 #include <QPainter>
+#include <QWidget>
 
 #include "KoPACanvasBase.h"
 #include "KoPADocument.h"
@@ -52,11 +53,19 @@ void KoPAViewModeNormal::paint(KoPACanvasBase *canvas, QPainter &painter, const 
 
     KoViewConverter *converter = m_view->viewConverter(m_canvas);
     QRectF updateRect = converter->viewToDocument(m_canvas->widgetToView(clipRect));
+    const KoPageLayout &layout = activePageLayout();
+    const QSizeF pageSize(layout.width, layout.height);
+    if (m_showPageFrame) {
+        const QRectF pageRect = converter->documentToView(QRectF(QPointF(), pageSize));
+        painter.save();
+        painter.setPen(m_canvas->canvasWidget()->palette().color(QPalette::Mid));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(pageRect.adjusted(-0.5, -0.5, 0.5, 0.5));
+        painter.restore();
+    }
     KoShapePaintingContext context;
     m_view->activePage()->paintBackground(painter, *converter, context);
 
-    const KoPageLayout &layout = activePageLayout();
-    QSizeF pageSize(layout.width, layout.height);
     QRectF gridRect = QRectF(QPointF(), pageSize).intersected(updateRect);
     if (m_canvas->document()->gridData().paintGridInBackground()) {
         painter.setRenderHint(QPainter::Antialiasing, false);
@@ -221,6 +230,12 @@ void KoPAViewModeNormal::setMasterMode(bool master)
 bool KoPAViewModeNormal::masterMode()
 {
     return m_masterMode;
+}
+
+void KoPAViewModeNormal::setShowPageFrame(bool show)
+{
+    m_showPageFrame = show;
+    m_canvas->repaint();
 }
 
 void KoPAViewModeNormal::addShape(KoShape *shape)

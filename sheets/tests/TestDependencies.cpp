@@ -80,9 +80,9 @@ void TestDependencies::testSharedDependencyDepths()
     // A forward chain with two shared branches per cell must visit each
     // provider once, rather than recursively expanding every possible path.
     for (int row = 1; row <= count; ++row) {
-        manager->d->providers.insert(CellBase(sheet, 1, row), Region(QRect(1, row + 1, 1, 2), sheet));
+        CellBase(sheet, 1, row).setUserInput(QStringLiteral("=SUM(A%1:A%2)").arg(row + 1).arg(row + 2));
     }
-    QCOMPARE(manager->d->computeDepth(CellBase(sheet, 1, 1)), count);
+    manager->updateAllDependencies(&map);
     QCOMPARE(manager->depths().size(), count);
     for (int row = 1; row <= count; ++row) {
         QCOMPARE(manager->depths().value(CellBase(sheet, 1, row)), count - row + 1);

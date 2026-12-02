@@ -11,6 +11,7 @@
 #include "stage_export.h"
 #include <KoPAView.h>
 #include <QObject>
+#include <QPointer>
 
 class KPrDocument;
 class KPrPart;
@@ -24,6 +25,9 @@ class KPrViewModeSlidesSorter;
 class KPrViewModePresentation;
 class KActionMenu;
 class KoPAPageBase;
+class QPlainTextEdit;
+class QTextDocument;
+class QToolButton;
 
 class STAGE_EXPORT KPrView : public KoPAView
 {
@@ -36,6 +40,8 @@ public:
 
     using KoPAViewBase::viewConverter;
     KoViewConverter *viewConverter(KoPACanvasBase *canvas) override;
+    void setViewMode(KoPAViewMode *mode) override;
+    void updateReadWrite(bool readwrite) override;
 
     /**
      * Get the document object the view was initialised with
@@ -123,7 +129,6 @@ public Q_SLOTS:
     void showNormal();
 
     /** Change current view mode using a given index */
-    void changeViewByIndex(int index);
 
     void replaceActivePage(KoPAPageBase *page, KoPAPageBase *newActivePage);
 
@@ -150,6 +155,18 @@ protected Q_SLOTS:
     void showStatusBar(bool toggled);
 
 private:
+    void initStatusBar();
+    void updateNotesPane();
+    void connectSlideNotes();
+    void saveInlineNotes();
+
+    QPlainTextEdit *m_notesEditor = nullptr;
+    QToolButton *m_notesButton = nullptr;
+    QWidget *m_statusControls = nullptr;
+    QPointer<QTextDocument> m_slideNotes;
+    QMetaObject::Connection m_slideNotesChanged;
+    bool m_savingInlineNotes = false;
+    bool m_notesPaneSized = false;
     KPrPart *m_part;
     QAction *m_actionStopPresentation;
     QAction *m_actionCreateAnimation;

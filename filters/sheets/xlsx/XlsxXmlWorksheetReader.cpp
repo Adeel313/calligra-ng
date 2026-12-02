@@ -828,7 +828,7 @@ KoFilter::ConversionStatus XlsxXmlWorksheetReader::read_sheetHelper(const QStrin
                             body->endElement();
                         }
                         if (cell->embedded) {
-                            foreach (XlsxDrawingObject *drawing, cell->embedded->drawings) {
+                            for (const auto &drawing : std::as_const(cell->embedded->drawings)) {
                                 drawing->save(body);
                             }
                         }

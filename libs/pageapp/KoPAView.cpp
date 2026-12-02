@@ -15,6 +15,7 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QMimeData>
+#include <QSplitter>
 #include <QTabBar>
 
 #include <KoCanvasControllerWidget.h>
@@ -1287,6 +1288,36 @@ void KoPAView::setTabBarPosition(Qt::Orientation orientation)
     default:
         break;
     }
+}
+
+void KoPAView::setCanvasBottomPane(QWidget *pane)
+{
+    auto *splitter = new QSplitter(Qt::Vertical, this);
+    splitter->setObjectName(QStringLiteral("pageCanvasSplitter"));
+    splitter->setHandleWidth(6);
+    splitter->setChildrenCollapsible(false);
+    splitter->setStyleSheet(
+        QStringLiteral("QSplitter#pageCanvasSplitter::handle { border-top: 1px solid palette(mid); }"
+                       "QSplitter#pageCanvasSplitter::handle:hover { background: palette(midlight); }"));
+    d->tabBarLayout->removeWidget(d->insideWidget);
+    splitter->addWidget(d->insideWidget);
+    splitter->addWidget(pane);
+    splitter->setStretchFactor(0, 1);
+    splitter->setStretchFactor(1, 0);
+    const int paneHeight = pane->sizeHint().height();
+    splitter->setSizes({qMax(height() - paneHeight, paneHeight), paneHeight});
+    d->insideWidget = splitter;
+    d->tabBarLayout->addWidget(d->insideWidget, 1, 1);
+}
+
+QWidget *KoPAView::takeStatusBarZoomWidget()
+{
+    removeStatusBarItem(d->zoomActionWidget);
+    d->status->setMinimumWidth(0);
+    d->status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    auto *widget = d->zoomActionWidget;
+    d->zoomActionWidget = nullptr;
+    return widget;
 }
 
 void KoPAView::updateUnit(const KoUnit &unit)

@@ -132,7 +132,8 @@ KoPADocumentStructureDocker::KoPADocumentStructureDocker(KoDocumentSectionView::
     m_buttonGroup->addButton(button, Button_Lower);
     buttonLayout->addWidget(button);
 
-    button = new QToolButton(mainWidget);
+    const bool isSlides = pageType == KoPageApp::Slide;
+    button = new QToolButton(isSlides ? this : mainWidget);
     menu = new QMenu(this);
     auto group = new QActionGroup(this);
 
@@ -150,9 +151,41 @@ KoPADocumentStructureDocker::KoPADocumentStructureDocker(KoDocumentSectionView::
 
     button->setMenu(menu);
     button->setPopupMode(QToolButton::InstantPopup);
-    button->setIcon(koIcon("view-choose"));
-    button->setText(i18n("View mode"));
-    buttonLayout->addWidget(button);
+    if (isSlides) {
+        m_sectionView->setMinimumWidth(180);
+        m_sectionView->setProperty("numberedSlideThumbnails", true);
+        button->setText(windowTitle());
+        button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        button->setAutoRaise(true);
+        setTitleBarWidget(button);
+
+        menu->addSeparator();
+        auto *collapseAction = menu->addAction(i18n("Collapse Panel"));
+        connect(collapseAction, &QAction::triggered, this, [mainWidget] {
+            mainWidget->setHidden(!mainWidget->isHidden());
+        });
+        auto *floatAction = menu->addAction(i18n("Float Panel"), this, [this] {
+            setFloating(!isFloating());
+        });
+        auto *hideAction = menu->addAction(i18n("Hide Panel"), this, &QWidget::close);
+        auto *lockAction = menu->addAction(i18n("Lock Panel"));
+        lockAction->setCheckable(true);
+        connect(lockAction, &QAction::toggled, this, [this, collapseAction, floatAction, hideAction, unlockedFeatures = features()](bool locked) {
+            setFeatures(locked ? QDockWidget::NoDockWidgetFeatures : unlockedFeatures);
+            toggleViewAction()->setEnabled(!locked);
+            collapseAction->setEnabled(!locked);
+            floatAction->setEnabled(!locked);
+            hideAction->setEnabled(!locked);
+        });
+        connect(menu, &QMenu::aboutToShow, this, [this, mainWidget, collapseAction, floatAction] {
+            collapseAction->setText(mainWidget->isHidden() ? i18n("Expand Panel") : i18n("Collapse Panel"));
+            floatAction->setText(isFloating() ? i18n("Dock Panel") : i18n("Float Panel"));
+        });
+    } else {
+        button->setIcon(koIcon("view-choose"));
+        button->setText(i18n("View mode"));
+        buttonLayout->addWidget(button);
+    }
 
     setWidget(mainWidget);
 

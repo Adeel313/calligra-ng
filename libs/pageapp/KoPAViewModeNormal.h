@@ -46,6 +46,8 @@ public:
 
     bool masterMode() override;
 
+    void setShowPageFrame(bool show);
+
     void addShape(KoShape *shape) override;
 
     void removeShape(KoShape *shape) override;
@@ -61,6 +63,7 @@ private:
     KoPAPage *m_savedPage;
     QPointF m_mousePressPoint;
     bool m_placeholderClick = false;
+    bool m_showPageFrame = false;
 };
 
 #endif /* KOPAVIEWMODENORMAL_H */

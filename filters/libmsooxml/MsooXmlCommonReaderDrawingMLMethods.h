@@ -156,7 +156,7 @@ KoFilter::ConversionStatus read_grayscl();
 KoFilter::ConversionStatus read_lum();
 KoFilter::ConversionStatus read_duotone();
 KoFilter::ConversionStatus read_tile();
-KoFilter::ConversionStatus read_srcRect();
+KoFilter::ConversionStatus read_srcRect(bool preservePictureCrop = false);
 KoFilter::ConversionStatus read_fillRect();
 KoFilter::ConversionStatus read_graphic();
 KoFilter::ConversionStatus read_graphicData();

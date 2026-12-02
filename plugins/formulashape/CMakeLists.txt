@@ -102,9 +102,7 @@ set( formulashape_PART_SRCS
    FormulaPart.cpp
 )
 
-set (formulashape_PART_SRCS
-   ${formulashape_PART_SRCS}
-   # itexToMML files
+set(ITEXTOMML_SOURCES
    ${ITEXTOMML_SOURCE_DIR}/lex.yy.c
    ${ITEXTOMML_SOURCE_DIR}/y.tab.c
 )
@@ -113,7 +111,7 @@ ki18n_wrap_ui( formulashape_PART_SRCS
     FormulaToolEditWidget.ui
 )
 
-add_library(calligra_shape_formula MODULE ${formulashape_PART_SRCS})
+add_library(calligra_shape_formula MODULE ${formulashape_PART_SRCS} ${ITEXTOMML_SOURCES})
 
 target_link_libraries(calligra_shape_formula koformula ${M2MML_TOOL_LIBRARIES})
 

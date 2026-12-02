@@ -1033,9 +1033,9 @@ if (SHOULD_BUILD_DEVEL_HEADERS)
     )
 endif()
 
-if (BUILD_TESTING)
+if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
     add_subdirectory(tests)
-endif(BUILD_TESTING)
+endif()
 
 ki18n_install(po)
 if(KF6DocTools_FOUND)

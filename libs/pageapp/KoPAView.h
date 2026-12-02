@@ -157,6 +157,8 @@ public:
 
     /// set view Tab Bar position (vertical / horizontal)
     void setTabBarPosition(Qt::Orientation orientation);
+    void setCanvasBottomPane(QWidget *pane);
+    QWidget *takeStatusBarZoomWidget();
 
     /// Show a custom central widget and hides the standard one.
     void replaceCentralWidget(QWidget *newWidget);

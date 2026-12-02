@@ -76,6 +76,15 @@ XlsxDrawingObject::~XlsxDrawingObject()
     delete m_shapeBody;
 }
 
+void Cell::appendDrawing(XlsxDrawingObject *obj)
+{
+    QSharedPointer<XlsxDrawingObject> drawing(obj);
+    if (!embedded) {
+        embedded = new EmbeddedCellObjects;
+    }
+    embedded->drawings.append(std::move(drawing));
+}
+
 KoXmlWriter *XlsxDrawingObject::setShape(XlsxShape *shape)
 {
     m_type = Shape;

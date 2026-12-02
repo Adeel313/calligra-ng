@@ -13,6 +13,7 @@
 #ifndef XLSXXMLWORKSHEETREADER_P_H
 #define XLSXXMLWORKSHEETREADER_P_H
 
+#include <QSharedPointer>
 #include <array>
 
 //! @todo the workboot was designed after filters/kspread/excel/sidewinder to allow to shared as much
@@ -29,11 +30,7 @@ class EmbeddedCellObjects
 {
 public:
     EmbeddedCellObjects() = default;
-    ~EmbeddedCellObjects()
-    {
-        qDeleteAll(drawings);
-    }
-    QList<XlsxDrawingObject *> drawings;
+    QList<QSharedPointer<XlsxDrawingObject>> drawings;
 
     QList<QPair<QString, QString>> oleObjects;
     QList<QString> oleFrameBegins;
@@ -85,13 +82,7 @@ public:
 class Cell
 {
 public:
-    void appendDrawing(XlsxDrawingObject *obj)
-    {
-        if (!embedded) {
-            embedded = new EmbeddedCellObjects;
-        }
-        embedded->drawings.append(obj);
-    }
+    void appendDrawing(XlsxDrawingObject *obj);
     void appendOleObject(const QPair<QString, QString> &oleObject, const QString &oleFrameBegin)
     {
         if (!embedded) {

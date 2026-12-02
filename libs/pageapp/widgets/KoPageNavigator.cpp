@@ -50,7 +50,7 @@ public:
 
 static QString displayText(bool isMaster, bool isSlideType, int pageNumber, int pageCount)
 {
-    return isSlideType ? (isMaster ? i18n("Master Slide %1/%2", pageNumber, pageCount) : i18n("Slide %1/%2", pageNumber, pageCount))
+    return isSlideType ? (isMaster ? i18n("Master Slide %1 of %2", pageNumber, pageCount) : i18n("Slide %1 of %2", pageNumber, pageCount))
                        : (isMaster ? i18n("Master Page %1/%2", pageNumber, pageCount) : i18n("Page %1/%2", pageNumber, pageCount));
 }
 

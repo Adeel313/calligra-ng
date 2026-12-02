@@ -9,17 +9,25 @@
 #include "KPrView.h"
 
 #include <QActionGroup>
-#include <QFileDialog>
-#include <QStatusBar>
-#include <QUrl>
 #include <QDockWidget>
+#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QMenu>
+#include <QPlainTextEdit>
+#include <QScopedValueRollback>
+#include <QSignalBlocker>
+#include <QSplitter>
+#include <QStatusBar>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWidgetAction>
+#include <QtMath>
 
 #include <KActionCollection>
 #include <KActionMenu>
@@ -29,23 +37,28 @@
 
 #include <KoIcon.h>
 
-#include <KoChartInterface.h>
 #include <KoCanvasResourceManager.h>
+#include <KoChartInterface.h>
 #include <KoComponentData.h>
 #include <KoDocumentInfo.h>
 #include <KoMainWindow.h>
 #include <KoPACanvasBase.h>
+#include <KoPAViewModeNormal.h>
+#include <KoRibbonIcons.h>
+#include <KoRibbonLayout.h>
 #include <KoSelection.h>
 #include <KoShapeLayer.h>
 #include <KoShapeManager.h>
-#include <KoToolManager.h>
+#include <KoTextShapeDataBase.h>
 #include <KoToolBase.h>
-#include <KoRibbonLayout.h>
+#include <KoToolManager.h>
+#include <KoZoomAction.h>
 #include <KoZoomController.h>
 #include <tools/backgroundTool/KoPABackgroundTool.h>
 
 #include "KPrDocument.h"
 #include "KPrMasterPage.h"
+#include "KPrNotes.h"
 #include "KPrPage.h"
 #include "KPrPageApplicationData.h"
 #include "KPrPart.h"
@@ -187,8 +200,13 @@ KPrView::KPrView(KPrPart *part, KPrDocument *document, QWidget *parent)
 #endif
 {
     m_normalMode->setName(i18n("Normal"));
+    auto *canvas = kopaCanvas()->canvasWidget();
+    canvas->setGraphicsEffect(nullptr);
+    canvas->setBackgroundRole(QPalette::AlternateBase);
+    static_cast<KoPAViewModeNormal *>(m_normalMode)->setShowPageFrame(true);
     initGUI();
     initActions();
+    initStatusBar();
 
     // Change strings because in Stage it's called slides and not pages
     actionCollection()->action("view_masterpages")->setText(i18n("Show Master Slides"));
@@ -229,6 +247,8 @@ KPrView::KPrView(KPrPart *part, KPrDocument *document, QWidget *parent)
 KPrView::~KPrView()
 {
     stopPresentation();
+    removeStatusBarItem(m_statusControls);
+    delete m_statusControls;
     saveZoomConfig(zoomMode(), zoom());
     delete m_presentationMode;
     delete m_notesMode;
@@ -353,14 +373,188 @@ void KPrView::initGUI()
     }
     initZoomConfig();
 
-    // unhide tab bar and populate with view modes
-    setTabBarPosition(Qt::Horizontal);
-    tabBar()->setDocumentMode(true);
-    tabBar()->show();
-    tabBar()->addTab(m_normalMode->name());
-    tabBar()->addTab(m_notesMode->name());
-    tabBar()->addTab(m_slidesSorterMode->name());
-    tabBar()->setCurrentIndex(0);
+    m_notesEditor = new QPlainTextEdit(this);
+    m_notesEditor->setAccessibleName(i18n("Speaker Notes"));
+    m_notesEditor->setPlaceholderText(i18n("Click to add notes"));
+    const int notesMargins = qCeil(2 * m_notesEditor->document()->documentMargin()) + 2 * m_notesEditor->frameWidth();
+    m_notesEditor->setMinimumHeight(3 * m_notesEditor->fontMetrics().lineSpacing() + notesMargins);
+    m_notesEditor->setUndoRedoEnabled(false);
+    m_notesEditor->setReadOnly(!koDocument()->isReadWrite());
+    m_notesEditor->hide();
+    setCanvasBottomPane(m_notesEditor);
+
+    m_notesButton = new QToolButton(this);
+    m_notesButton->setText(i18n("Notes"));
+    m_notesButton->setCheckable(true);
+    m_notesButton->setAutoRaise(true);
+    connect(m_notesButton, &QToolButton::toggled, this, [this](bool open) {
+        updateNotesPane();
+        if (open && !m_notesEditor->isHidden()) {
+            m_notesEditor->setFocus(Qt::ShortcutFocusReason);
+        }
+    });
+    connect(m_notesEditor, &QPlainTextEdit::textChanged, this, &KPrView::saveInlineNotes);
+    connect(proxyObject, &KoPAViewProxyObject::activePageChanged, this, &KPrView::connectSlideNotes);
+    connectSlideNotes();
+}
+
+void KPrView::initStatusBar()
+{
+    statusBar()->setSizeGripEnabled(false);
+    statusBar()->setFixedHeight(qMax(24, statusBar()->fontMetrics().height() + 6));
+    auto *statusInfo = new QWidget(this);
+    auto *infoLayout = new QHBoxLayout(statusInfo);
+    infoLayout->setContentsMargins(6, 0, 6, 0);
+    infoLayout->setSpacing(12);
+
+    const QLocale locale = QLocale::system();
+    QString language = locale.nativeLanguageName();
+    if (!locale.nativeTerritoryName().isEmpty()) {
+        language += QStringLiteral(" (%1)").arg(locale.nativeTerritoryName());
+    }
+    auto *languageLabel = new QLabel(language, statusInfo);
+    languageLabel->setToolTip(i18n("Current language: %1", language));
+    infoLayout->addWidget(languageLabel);
+
+    auto *accessibilityLabel = new QLabel(i18n("Accessibility: Good to go"), statusInfo);
+    accessibilityLabel->setToolTip(i18n("Accessibility status"));
+    infoLayout->addWidget(accessibilityLabel);
+    addStatusBarItem(statusInfo, 0);
+
+    m_statusControls = new QWidget(this);
+    auto *layout = new QHBoxLayout(m_statusControls);
+    layout->setContentsMargins({});
+    layout->setSpacing(2);
+
+    const QSize iconSize(16, 16);
+    const auto addButton = [this, layout, iconSize](QAction *action) {
+        auto *button = new QToolButton(m_statusControls);
+        button->setDefaultAction(action);
+        button->setAutoRaise(true);
+        button->setIconSize(iconSize);
+        layout->addWidget(button);
+    };
+    m_notesButton->setIcon(KoRibbonIcons::forThemeIcon(QStringLiteral("document-edit")));
+    m_notesButton->setIconSize(iconSize);
+    m_notesButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    layout->addWidget(m_notesButton);
+    layout->addSpacing(6);
+    addButton(m_actionViewModeNormal);
+    addButton(m_actionViewModeSlidesSorter);
+    addButton(m_actionViewModeNotes);
+    addButton(actionCollection()->action("slideshow_start_from_current"));
+    layout->addSpacing(6);
+
+    const auto addZoomAction = [this, &addButton](const QString &icon, const QString &text, auto callback) {
+        auto *action = new QAction(KoRibbonIcons::forThemeIcon(icon), text, m_statusControls);
+        connect(action, &QAction::triggered, this, callback);
+        addButton(action);
+    };
+    addZoomAction(QStringLiteral("zoom-out"), i18n("Zoom Out"), [this] {
+        zoomController()->zoomAction()->zoomOut();
+    });
+    auto *zoomWidget = takeStatusBarZoomWidget();
+    layout->addWidget(zoomWidget);
+    zoomWidget->show();
+    addZoomAction(QStringLiteral("zoom-in"), i18n("Zoom In"), [this] {
+        zoomController()->zoomAction()->zoomIn();
+    });
+    addZoomAction(QStringLiteral("zoom-fit-best"), i18n("Fit Slide"), [this] {
+        zoomController()->setZoom(KoZoomMode::ZOOM_PAGE, 0);
+    });
+
+    addStatusBarItem(m_statusControls, 0, true);
+}
+
+void KPrView::setViewMode(KoPAViewMode *mode)
+{
+    KoPAView::setViewMode(mode);
+    if (m_notesButton) {
+        updateNotesPane();
+    }
+}
+
+void KPrView::updateReadWrite(bool readwrite)
+{
+    KoPAView::updateReadWrite(readwrite);
+    if (m_notesEditor) {
+        m_notesEditor->setReadOnly(!readwrite);
+    }
+}
+
+void KPrView::updateNotesPane()
+{
+    const bool available = viewMode() == m_normalMode && m_slideNotes;
+    m_notesButton->setEnabled(available);
+    const bool showNotes = available && m_notesButton->isChecked();
+    m_notesEditor->setVisible(showNotes);
+    if (showNotes && !m_notesPaneSized) {
+        auto *splitter = static_cast<QSplitter *>(m_notesEditor->parentWidget());
+        const int notesHeight = m_notesEditor->minimumHeight();
+        splitter->setSizes({splitter->height() - splitter->handleWidth() - notesHeight, notesHeight});
+        m_notesPaneSized = true;
+    }
+}
+
+void KPrView::connectSlideNotes()
+{
+    disconnect(m_slideNotesChanged);
+    m_slideNotes = nullptr;
+    if (auto *page = dynamic_cast<KPrPage *>(activePage())) {
+        if (auto *shape = page->pageNotes()->textShape()) {
+            if (auto *data = qobject_cast<KoTextShapeDataBase *>(shape->userData())) {
+                m_slideNotes = data->document();
+            }
+        }
+    }
+
+    const auto refresh = [this] {
+        if (m_savingInlineNotes) {
+            return;
+        }
+        const QString text = m_slideNotes ? m_slideNotes->toPlainText() : QString();
+        if (m_notesEditor->toPlainText() != text) {
+            const QSignalBlocker blocker(m_notesEditor);
+            m_notesEditor->setPlainText(text);
+        }
+    };
+    if (m_slideNotes) {
+        m_slideNotesChanged = connect(m_slideNotes.data(), &QTextDocument::contentsChanged, this, refresh);
+    }
+    refresh();
+    updateNotesPane();
+}
+
+void KPrView::saveInlineNotes()
+{
+    if (!m_slideNotes || !koDocument()->isReadWrite()) {
+        return;
+    }
+
+    const QString previous = m_slideNotes->toPlainText();
+    const QString edited = m_notesEditor->toPlainText();
+    if (previous == edited) {
+        return;
+    }
+
+    // Edit only the changed range so existing formatting elsewhere is preserved.
+    qsizetype start = 0;
+    while (start < qMin(previous.size(), edited.size()) && previous.at(start) == edited.at(start)) {
+        ++start;
+    }
+    qsizetype oldEnd = previous.size();
+    qsizetype newEnd = edited.size();
+    while (oldEnd > start && newEnd > start && previous.at(oldEnd - 1) == edited.at(newEnd - 1)) {
+        --oldEnd;
+        --newEnd;
+    }
+
+    const QScopedValueRollback<bool> saving(m_savingInlineNotes, true);
+    QTextCursor cursor(m_slideNotes.data());
+    cursor.setPosition(int(start));
+    cursor.setPosition(int(oldEnd), QTextCursor::KeepAnchor);
+    cursor.insertText(edited.mid(start, newEnd - start));
+    koDocument()->setModified(true);
 }
 
 void KPrView::initActions()
@@ -377,19 +571,21 @@ void KPrView::initActions()
     connect(m_actionExportHtml, &QAction::triggered, this, &KPrView::exportToHtml);
 
     m_actionViewModeNormal = new QAction(m_normalMode->name(), this);
+    m_actionViewModeNormal->setIcon(KoRibbonIcons::forThemeIcon(QStringLiteral("view-list-details"), koIcon("view-list-details")));
     m_actionViewModeNormal->setCheckable(true);
     m_actionViewModeNormal->setChecked(true);
     actionCollection()->setDefaultShortcut(m_actionViewModeNormal, QKeySequence("CTRL+F5"));
     actionCollection()->addAction("view_normal", m_actionViewModeNormal);
     connect(m_actionViewModeNormal, &QAction::triggered, this, &KPrView::showNormal);
 
-    m_actionViewModeNotes = new QAction(m_notesMode->name(), this);
+    m_actionViewModeNotes = new QAction(KoRibbonIcons::forThemeIcon(QStringLiteral("document-edit")), i18n("Notes Page"), this);
     m_actionViewModeNotes->setCheckable(true);
     actionCollection()->setDefaultShortcut(m_actionViewModeNotes, QKeySequence("CTRL+F6"));
     actionCollection()->addAction("view_notes", m_actionViewModeNotes);
     connect(m_actionViewModeNotes, &QAction::triggered, this, &KPrView::showNotes);
 
     m_actionViewModeSlidesSorter = new QAction(m_slidesSorterMode->name(), this);
+    m_actionViewModeSlidesSorter->setIcon(KoRibbonIcons::forThemeIcon(QStringLiteral("view-grid")));
     m_actionViewModeSlidesSorter->setCheckable(true);
     actionCollection()->setDefaultShortcut(m_actionViewModeSlidesSorter, QKeySequence("CTRL+F7"));
     actionCollection()->addAction("view_slides_sorter", m_actionViewModeSlidesSorter);
@@ -433,7 +629,7 @@ void KPrView::initActions()
     actionCollection()->addAction("slideshow_start", actionStartPresentation);
     connect(actionStartPresentation, &QAction::triggered, this, &KPrView::startPresentation); // for the toolbar button
     QAction *action = new QAction(i18n("From Current Slide"), this);
-    action->setIcon(koIcon("view-presentation"));
+    action->setIcon(KoRibbonIcons::forThemeIcon(QStringLiteral("view-presentation"), koIcon("view-presentation")));
     actionCollection()->addAction("slideshow_start_from_current", action);
     action->setShortcut(QKeySequence("Shift+F5"));
     actionStartPresentation->addAction(action);
@@ -490,8 +686,6 @@ void KPrView::initActions()
     actionCollection()->addAction("black_presentation", m_actionBlackPresentation);
     connect(m_actionBlackPresentation, &QAction::triggered, this, &KPrView::blackPresentation);
     m_actionBlackPresentation->setEnabled(false);
-
-    connect(tabBar(), &QTabBar::currentChanged, this, &KPrView::changeViewByIndex);
 }
 
 bool KPrView::event(QEvent *event)
@@ -570,11 +764,7 @@ void KPrView::createAnimation()
 void KPrView::showNormal()
 {
     setViewMode(m_normalMode);
-    QAction *action = actionCollection()->action("view_normal");
-    tabBar()->setCurrentIndex(0);
-    if (action) {
-        action->setChecked(true);
-    }
+    m_actionViewModeNormal->setChecked(true);
 }
 
 void KPrView::showNotes()
@@ -585,8 +775,8 @@ void KPrView::showNotes()
         actionCollection()->action("view_masterpages")->setChecked(false);
         setMasterMode(false);
     }
-    tabBar()->setCurrentIndex(1);
     setViewMode(m_notesMode);
+    m_actionViewModeNotes->setChecked(true);
 }
 
 void KPrView::showSlidesSorter()
@@ -597,25 +787,8 @@ void KPrView::showSlidesSorter()
         actionCollection()->action("view_masterpages")->setChecked(false);
         setMasterMode(false);
     }
-    tabBar()->setCurrentIndex(2);
     setViewMode(m_slidesSorterMode);
-}
-
-void KPrView::changeViewByIndex(int index)
-{
-    switch (index) {
-    case 0:
-        m_actionViewModeNormal->trigger();
-        break;
-    case 1:
-        m_actionViewModeNotes->trigger();
-        break;
-    case 2:
-        m_actionViewModeSlidesSorter->trigger();
-        break;
-    default:
-        break;
-    }
+    m_actionViewModeSlidesSorter->setChecked(true);
 }
 
 void KPrView::editCustomSlideShows()

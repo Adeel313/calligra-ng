@@ -32,7 +32,7 @@ kotextlayout_add_unit_test(TestBlockLayout ${TestBlockLayout_test_SRCS}  LINK_LI
 
 kotextlayout_add_unit_test(TestToCGenerator
     TestToCGenerator.cpp MockRootAreaProvider.cpp
-    ../ToCGenerator.cpp ../DummyDocumentLayout.cpp
+    ../ToCGenerator.cpp
     LINK_LIBRARIES kotext kotextlayout Qt6::Test)
 
 ########### next target ###############
