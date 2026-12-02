@@ -79,7 +79,7 @@ void TestHeaderFooterLayout::testTypingBesideNewImage()
     auto *container = dynamic_cast<KoShapeContainer *>(frames->shapes().first());
     QVERIFY(container);
     auto *editor = KoTextDocument(frames->document()).textEditor();
-    QImage pixels(80, 100, QImage::Format_ARGB32);
+    QImage pixels(160, 200, QImage::Format_ARGB32);
     pixels.fill(Qt::magenta);
     KoProperties params;
     params.setProperty(QStringLiteral("qimage"), pixels);
@@ -124,18 +124,19 @@ void TestHeaderFooterLayout::testTypingBesideNewImage()
     }
     HeaderCanvas canvas;
     canvas.shapeManager()->addShape(container);
-    const auto logoIsPainted = [&] {
-        image->waitUntilReady(canvas.converter, false);
+    const auto logoIsPainted = [&](bool forPrint = false) {
+        image->waitUntilReady(canvas.converter, forPrint);
         QImage rendered(1000, 1000, QImage::Format_ARGB32);
         rendered.fill(Qt::white);
         QPainter painter(&rendered);
         painter.setClipRect(rendered.rect());
-        canvas.shapeManager()->paint(painter, canvas.converter, false);
+        canvas.shapeManager()->paint(painter, canvas.converter, forPrint);
         painter.end();
         const QPoint sample = image->absoluteTransformation(nullptr).map(QPointF(40, 50)).toPoint();
         const QColor color = rendered.pixelColor(sample);
         return color.red() > 200 && color.green() < 50 && color.blue() > 200;
     };
+    QVERIFY(logoIsPainted(true));
     QVERIFY(logoIsPainted());
     editor->setPosition(0);
     editor->setPosition(frames->document()->characterCount() - 1, QTextCursor::KeepAnchor);

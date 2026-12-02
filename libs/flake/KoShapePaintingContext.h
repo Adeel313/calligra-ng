@@ -35,6 +35,7 @@ public:
     bool showInlineObjectVisualization;
     bool showAnnotations;
     bool enhanceMetafileReadability;
+    bool isPrinting;
 };
 
 #endif /* KOSHAPEPAINTINGCONTEXT_H */

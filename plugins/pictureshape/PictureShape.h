@@ -153,8 +153,6 @@ private:
 
 private:
     KoImageCollection *m_imageCollection;
-    mutable QImage m_printQualityImage;
-    mutable QSizeF m_printQualityRequestedSize;
 
     QFlags<MirrorMode> m_mirrorMode;
     ColorMode m_colorMode;

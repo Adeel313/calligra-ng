@@ -79,8 +79,6 @@ private:
     QString m_frameHorizontalPos;
     QString m_frameVerticalPos;
     QString m_frameRunThrough;
-    bool m_frameWrapContour = false;
-    QString m_frameWrapContourMode;
     QString m_frameClip;
     int m_frameRotation = 0; //!< Clockwise rotation in 1/60000 degree units
     QHash<QString, EmbeddedImage> m_images;

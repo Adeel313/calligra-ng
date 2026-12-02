@@ -310,16 +310,16 @@ void PictureShape::paint(QPainter &painter, const KoViewConverter &converter, Ko
         painter.setWorldTransform(newTransform);
     }
 
-    // Paint the image as prepared in waitUntilReady()
-    if (!m_printQualityImage.isNull() && pixmapSize != m_printQualityRequestedSize) {
-        QSizeF imageSize = m_printQualityImage.size();
+    if (paintContext.isPrinting) {
+        // The display pixmap can still be scaling when the print pass runs.
+        const QImage image = imageData()->image();
+        const QSizeF imageSize = image.size();
         QRectF cropRect(imageSize.width() * m_clippingRect.left,
                         imageSize.height() * m_clippingRect.top,
                         imageSize.width() * m_clippingRect.width(),
                         imageSize.height() * m_clippingRect.height());
 
-        painter.drawImage(viewRect, m_printQualityImage, cropRect);
-        m_printQualityImage = QImage(); // free memory
+        painter.drawImage(viewRect, image, cropRect);
     } else {
         QPixmap pixmap;
         QString key(generate_key(imageData()->key(), pixmapSize));
@@ -350,17 +350,8 @@ void PictureShape::waitUntilReady(const KoViewConverter &converter, bool asynchr
     }
 
     if (asynchronous) {
-        // get pixmap and schedule it if not
-        QSize pixels = converter.documentToView(QRectF(QPointF(0, 0), size())).size().toSize();
-        QImage image = imageData->image();
-        if (image.isNull()) {
-            return;
-        }
-        m_printQualityRequestedSize = pixels;
-        if (image.size().width() < pixels.width()) { // don't scale up.
-            pixels = image.size();
-        }
-        m_printQualityImage = image.scaled(pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        // Decode the source ahead of printing. The print pass draws it directly.
+        imageData->image();
     } else {
         QSize pixmapSize = calcOptimalPixmapSize(converter.documentToView(QRectF(QPointF(0, 0), size())).size(), imageData->image().size());
         QString key(generate_key(imageData->key(), pixmapSize));

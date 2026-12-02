@@ -19,10 +19,12 @@ KoShapePaintingContext::KoShapePaintingContext()
     , showInlineObjectVisualization(false)
     , showAnnotations(false)
     , enhanceMetafileReadability(false)
+    , isPrinting(false)
 {
 }
 
 KoShapePaintingContext::KoShapePaintingContext(KoCanvasBase *canvas, bool forPrint)
+    : isPrinting(forPrint)
 {
     KoCanvasResourceManager *rm = canvas->resourceManager();
 

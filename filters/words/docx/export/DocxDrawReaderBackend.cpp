@@ -267,8 +267,6 @@ void DocxDrawReaderBackend::elementDrawFrame(KoXmlStreamReader &reader, OdfReade
         m_frameHorizontalPos.clear();
         m_frameVerticalPos.clear();
         m_frameRunThrough.clear();
-        m_frameWrapContour = false;
-        m_frameWrapContourMode.clear();
         m_frameClip.clear();
         const QString styleName = attributes.value(QStringLiteral("draw:style-name")).toString();
         if (KoOdfStyle *style = m_context->styleManager()->style(styleName, QStringLiteral("graphic"))) {
@@ -279,8 +277,6 @@ void DocxDrawReaderBackend::elementDrawFrame(KoXmlStreamReader &reader, OdfReade
                 m_frameHorizontalPos = properties->attribute(QStringLiteral("style:horizontal-pos"));
                 m_frameVerticalPos = properties->attribute(QStringLiteral("style:vertical-pos"));
                 m_frameRunThrough = properties->attribute(QStringLiteral("style:run-through"));
-                m_frameWrapContour = properties->attribute(QStringLiteral("style:wrap-contour")) == QLatin1String("true");
-                m_frameWrapContourMode = properties->attribute(QStringLiteral("style:wrap-contour-mode"));
                 m_frameClip = properties->attribute(QStringLiteral("fo:clip"));
                 // Kept for text boxes, which need the frame's own fill and
                 // outline instead of a picture or a primitive shape's ones.
@@ -340,8 +336,6 @@ void DocxDrawReaderBackend::elementDrawFrame(KoXmlStreamReader &reader, OdfReade
         m_frameHorizontalPos.clear();
         m_frameVerticalPos.clear();
         m_frameRunThrough.clear();
-        m_frameWrapContour = false;
-        m_frameWrapContourMode.clear();
         m_frameClip.clear();
         m_frameRotation = 0;
     }
@@ -514,8 +508,6 @@ void DocxDrawReaderBackend::writePrimitive(KoXmlStreamReader &reader, const QStr
     m_frameHorizontalPos.clear();
     m_frameVerticalPos.clear();
     m_frameRunThrough.clear();
-    m_frameWrapContour = false;
-    m_frameWrapContourMode.clear();
     m_frameClip.clear();
     m_frameRotation = 0;
 
@@ -742,12 +734,9 @@ void DocxDrawReaderBackend::writeDrawing(const EmbeddedImage &image, bool chart,
         writer->addAttribute("cy", QString::number(cy));
         writer->endElement(); // wp:extent
 
-        // wp:anchor requires exactly one wrapping mode. Preserve the ODF
-        // wrapping side where it has a direct WordprocessingML equivalent.
-        if (m_frameWrapContour) {
-            writer->startElement(m_frameWrapContourMode == QLatin1String("full") ? "wp:wrapTight" : "wp:wrapThrough");
-            writer->addAttribute("wrapText", "bothSides");
-        } else if (m_frameWrap == QLatin1String("none")) {
+        // Contour wrapping requires a polygon. Use the frame bounds and
+        // preserve the wrapping side when one is specified.
+        if (m_frameWrap == QLatin1String("none")) {
             writer->startElement("wp:wrapTopAndBottom");
         } else if (m_frameWrap.isEmpty() || m_frameWrap == QLatin1String("run-through")) {
             writer->startElement("wp:wrapNone");
