@@ -11,6 +11,7 @@
  */
 
 #include "TextTool.h"
+#include <KoShapeGroup.h>
 
 #include "FontFamilyAction.h"
 #include "FontSizeAction.h"
@@ -1444,6 +1445,9 @@ void TextTool::paint(QPainter &painter, const KoViewConverter &converter)
 
 void TextTool::updateSelectedShape(const QPointF &point, bool noDocumentChange)
 {
+    if (isEditingGroupedShapeAt(point)) {
+        return;
+    }
     QRectF area(point, QSizeF(1, 1));
     if (m_textEditor.data()->hasSelection())
         repaintSelection();
@@ -1492,6 +1496,9 @@ void TextTool::mousePressEvent(KoPointerEvent *event)
     if (m_textEditor.isNull())
         return;
 
+    if (event->button() == Qt::LeftButton) {
+        m_delayedEnsureVisible = false;
+    }
     hideMiniToolbar();
 
     // Annotation comments are separate shapes, not editable body text. Select
@@ -2048,9 +2055,15 @@ KoPointedAt TextTool::hitTest(const QPointF &point) const
     return rootArea ? rootArea->hitTest(p, Qt::FuzzyHit) : KoPointedAt();
 }
 
+bool TextTool::isEditingGroupedShapeAt(const QPointF &point) const
+{
+    return m_textShape && !m_textShape->isContentProtected() && dynamic_cast<KoShapeGroup *>(m_textShape->parent())
+        && canvas()->shapeManager()->selection()->isSelected(m_textShape) && m_textShape->hitTest(point);
+}
+
 void TextTool::mouseDoubleClickEvent(KoPointerEvent *event)
 {
-    if (canvas()->shapeManager()->shapeAt(event->point) != m_textShape) {
+    if (!isEditingGroupedShapeAt(event->point) && canvas()->shapeManager()->shapeAt(event->point) != m_textShape) {
         event->ignore(); // allow the event to be used by another
         return;
     }
@@ -2064,13 +2077,14 @@ void TextTool::mouseDoubleClickEvent(KoPointerEvent *event)
 
     m_clickWithinSelection = false;
 
+    event->accept();
     repaintSelection();
     updateSelectionHandler();
 }
 
 void TextTool::mouseTripleClickEvent(KoPointerEvent *event)
 {
-    if (canvas()->shapeManager()->shapeAt(event->point) != m_textShape) {
+    if (!isEditingGroupedShapeAt(event->point) && canvas()->shapeManager()->shapeAt(event->point) != m_textShape) {
         event->ignore(); // allow the event to be used by another
         return;
     }
@@ -2332,6 +2346,12 @@ void TextTool::mouseReleaseEvent(KoPointerEvent *event)
 {
     event->ignore();
     editingPluginEvents();
+    const bool ownsGroupedTextClick = event->button() == Qt::LeftButton && isEditingGroupedShapeAt(event->point);
+    if (ownsGroupedTextClick) {
+        // The shape under the pointer may be the surrounding page or artwork.
+        // Keep the selection and caret in the text shape that handled the press.
+        event->accept();
+    }
 
     if (m_tableMoveMode) {
         m_tableMoveMode = false;
@@ -2371,7 +2391,7 @@ void TextTool::mouseReleaseEvent(KoPointerEvent *event)
 
     // check if mouse pointer is not over some shape with hyperlink
     KoShape *selectedShape = canvas()->shapeManager()->shapeAt(event->point);
-    if (selectedShape != nullptr && selectedShape != m_textShape && selectedShape->hyperLink().size() != 0) {
+    if (!ownsGroupedTextClick && selectedShape != nullptr && selectedShape != m_textShape && selectedShape->hyperLink().size() != 0) {
         QString url = selectedShape->hyperLink();
         runUrl(event, url);
         return;
@@ -2949,6 +2969,8 @@ void TextTool::deactivate()
     m_actionFormatPainter->setChecked(false);
     m_caretTimer.stop();
     m_caretTimerState = false;
+    // Repaint the old caret without scrolling to it as the tool is left.
+    m_delayedEnsureVisible = false;
     repaintCaret();
     m_textShape = nullptr;
 

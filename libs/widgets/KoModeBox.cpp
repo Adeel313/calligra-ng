@@ -2041,18 +2041,7 @@ void KoModeBox::toolSelected(int index)
         const bool passiveRibbonToolTab = d->orientation == Qt::Horizontal && applicationName.contains(QLatin1String("words"), Qt::CaseInsensitive)
             && (combinedShapeToolsTab || layoutToolTab);
         if (passiveRibbonToolTab) {
-            // Opening the Draw tab auto-selects its "Select" tool so that
-            // clicking a shape selects it.  Layout shows its controls without
-            // applying a tool to the document; its individual controls remain
-            // active.
-            if (combinedShapeToolsTab) {
-                for (KoToolAction *toolAction : std::as_const(d->addedToolActions)) {
-                    if (toolAction->id() == QLatin1String("InteractionTool")) {
-                        toolAction->trigger();
-                        break;
-                    }
-                }
-            }
+            // Draw and Layout display controls without changing the canvas tool.
             if (layoutToolTab) {
                 fitRibbonBand();
             }

@@ -165,6 +165,14 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_Choice()
         skipCurrentElement();
         return KoFilter::OK;
     }
+#ifdef DOCXXMLDOCREADER_CPP
+    // Wordprocessing DrawingML groups are not handled by read_drawing.
+    // Keep their VML fallback rather than accepting an empty drawing frame.
+    if (Requires.simplified().split(QLatin1Char(' ')).contains(QLatin1String("wpg"))) {
+        skipCurrentElement();
+        return KoFilter::OK;
+    }
+#endif
     if (Requires != "v") {
         bool parsedPresentationShape = false;
         while (!atEnd()) {

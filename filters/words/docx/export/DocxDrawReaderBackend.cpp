@@ -34,6 +34,51 @@ namespace
 {
 constexpr qreal EmusPerPoint = 12700.0;
 
+QString vmlPath(const QString &enhancedPath)
+{
+    // VML and enhanced geometry share the basic move, line and cubic
+    // commands. Tokenize numbers separately so a scientific exponent is not
+    // mistaken for a path command.
+    static const QRegularExpression token(QStringLiteral(R"(\s*([MLCZN]|[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?))"));
+    QString path;
+    QStringList coordinates;
+    QChar command;
+    const auto flush = [&] {
+        if (!coordinates.isEmpty()) {
+            path += coordinates.join(QLatin1Char(','));
+            coordinates.clear();
+        }
+    };
+    qsizetype pos = 0;
+    while (pos < enhancedPath.size()) {
+        const auto match = token.match(enhancedPath, pos, QRegularExpression::NormalMatch, QRegularExpression::AnchorAtOffsetMatchOption);
+        if (!match.hasMatch()) {
+            if (QStringView(enhancedPath).sliced(pos).trimmed().isEmpty()) {
+                break;
+            }
+            return {};
+        }
+        const QString value = match.captured(1);
+        pos = match.capturedEnd();
+        if (value.size() == 1 && value.front().isLetter()) {
+            flush();
+            command = value.front();
+            path += command == u'Z' ? u'x' : command == u'N' ? u'e' : command.toLower();
+        } else {
+            const double coordinate = value.toDouble();
+            if (command.isNull() || !qIsFinite(coordinate) || qAbs(coordinate) > 1e9) {
+                return {};
+            }
+            coordinates.append(QString::number(qRound64(coordinate)));
+        }
+    }
+    flush();
+    if (!path.isEmpty() && !path.endsWith(u'e')) {
+        path += u'e';
+    }
+    return path;
+}
+
 struct ImageType {
     const char *mime;
     const char *extension;
@@ -93,7 +138,7 @@ QString normalizedOdfPath(QString href)
     return href;
 }
 
-QByteArray readInlineMath(KoXmlStreamReader &reader)
+QByteArray readElementXml(KoXmlStreamReader &reader)
 {
     QByteArray xml;
     QXmlStreamWriter writer(&xml);
@@ -164,7 +209,7 @@ void DocxDrawReaderBackend::setContext(OdfReaderDocxContext *context)
             // during this pass, before the generic reader skips its children.
             if (reader.isStartElement() && reader.namespaceUri() == QLatin1StringView("http://www.w3.org/1998/Math/MathML")
                 && reader.name() == QLatin1StringView("math") && !frameKeys.isEmpty()) {
-                m_inlineMath.insert(frameKeys.top(), readInlineMath(reader));
+                m_inlineMath.insert(frameKeys.top(), readElementXml(reader));
             }
             if (reader.namespaceUri() == KoXmlNS::draw && reader.name() == QLatin1StringView("custom-shape")) {
                 if (reader.isStartElement()) {
@@ -180,6 +225,11 @@ void DocxDrawReaderBackend::setContext(OdfReaderDocxContext *context)
                     shape.preset = rawAttribute(reader.attributes(), KoXmlNS::draw, QStringLiteral("type"));
                     shape.flipH = rawAttribute(reader.attributes(), KoXmlNS::draw, QStringLiteral("mirror-horizontal")) == QLatin1String("true");
                     shape.flipV = rawAttribute(reader.attributes(), KoXmlNS::draw, QStringLiteral("mirror-vertical")) == QLatin1String("true");
+                    const auto viewBox = rawAttribute(reader.attributes(), KoXmlNS::svg, QStringLiteral("viewBox")).simplified().split(u' ');
+                    if (viewBox.size() == 4 && viewBox[0] == QLatin1String("0") && viewBox[1] == QLatin1String("0")) {
+                        shape.vmlPath = vmlPath(rawAttribute(reader.attributes(), KoXmlNS::draw, QStringLiteral("enhanced-path")));
+                        shape.vmlCoordSize = viewBox[2] + u',' + viewBox[3];
+                    }
                 }
                 if (reader.namespaceUri() == KoXmlNS::text && reader.name() == QLatin1StringView("p")) {
                     if (reader.isStartElement()) {
@@ -237,86 +287,89 @@ void DocxDrawReaderBackend::setContext(OdfReaderDocxContext *context)
             store->close();
         }
     }
+}
 
+void DocxDrawReaderBackend::beginFrame(const KoXmlStreamAttributes &attributes)
+{
+    m_frameHasChart = false;
+    m_frameTextBoxContent.clear();
+    m_frameDrewDrawing = false;
+    m_frameFill.clear();
+    m_frameStroke.clear();
+    m_frameKey = shapeKey(attributes);
+    m_frameName = attributes.value(QStringLiteral("draw:name")).toString();
+    if (m_frameName.isEmpty()) {
+        m_frameName = QStringLiteral("Text Box");
+    }
+    const qreal width = KoUnit::parseValue(attributes.value(QStringLiteral("svg:width")).toString(), 144.0);
+    const qreal height = KoUnit::parseValue(attributes.value(QStringLiteral("svg:height")).toString(), 96.0);
+    m_frameSize = QSizeF(qMax<qreal>(1.0, width), qMax<qreal>(1.0, height));
+    // The anchor type, not a nonzero position, determines whether an image
+    // is floating. Valid floating images are often positioned at (0, 0).
+    m_frameFloating = attributes.value(QStringLiteral("text:anchor-type")) != QLatin1StringView("as-char");
+    m_frameWrap.clear();
+    m_frameHorizontalRel.clear();
+    m_frameVerticalRel.clear();
+    m_frameHorizontalPos.clear();
+    m_frameVerticalPos.clear();
+    m_frameRunThrough.clear();
+    m_frameClip.clear();
+    const QString styleName = attributes.value(QStringLiteral("draw:style-name")).toString();
+    if (KoOdfStyle *style = m_context->styleManager()->style(styleName, QStringLiteral("graphic"))) {
+        if (KoOdfStyleProperties *properties = style->properties(QStringLiteral("style:graphic-properties"))) {
+            m_frameWrap = properties->attribute(QStringLiteral("style:wrap"));
+            m_frameHorizontalRel = properties->attribute(QStringLiteral("style:horizontal-rel"));
+            m_frameVerticalRel = properties->attribute(QStringLiteral("style:vertical-rel"));
+            m_frameHorizontalPos = properties->attribute(QStringLiteral("style:horizontal-pos"));
+            m_frameVerticalPos = properties->attribute(QStringLiteral("style:vertical-pos"));
+            m_frameRunThrough = properties->attribute(QStringLiteral("style:run-through"));
+            m_frameClip = properties->attribute(QStringLiteral("fo:clip"));
+            // Kept for text boxes, which need the frame's own fill and
+            // outline instead of a picture or a primitive shape's ones.
+            const QString fillType = properties->attribute(QStringLiteral("draw:fill"));
+            m_frameFill = fillType == QLatin1String("none") ? QString() : properties->attribute(QStringLiteral("draw:fill-color"));
+            const QString strokeType = properties->attribute(QStringLiteral("draw:stroke"));
+            m_frameStroke = strokeType == QLatin1String("none") ? QString() : properties->attribute(QStringLiteral("svg:stroke-color"));
+        }
+    }
+    m_framePosX = KoUnit::parseValue(attributes.value(QStringLiteral("svg:x")).toString(), 0.0);
+    m_framePosY = KoUnit::parseValue(attributes.value(QStringLiteral("svg:y")).toString(), 0.0);
+    m_frameRotation = 0;
+
+    // ODF rotates counterclockwise in radians; DrawingML rotates clockwise
+    // in 1/60000 degree units. The ODF translation includes the offset that
+    // keeps the frame center fixed, so remove it when recovering the DOCX
+    // top-left position.
+    const QString transform = attributes.value(QStringLiteral("draw:transform")).toString();
+    const QRegularExpression rotateExpression(QStringLiteral("rotate\\s*\\(\\s*([-+0-9.eE]+)\\s*\\)"));
+    const QRegularExpressionMatch rotationMatch = rotateExpression.match(transform);
+    if (rotationMatch.hasMatch()) {
+        const qreal angle = rotationMatch.captured(1).toDouble();
+        constexpr int FullTurn = 360 * 60000;
+        m_frameRotation = qRound(-angle * 180.0 * 60000.0 / M_PI) % FullTurn;
+        if (m_frameRotation < 0) {
+            m_frameRotation += FullTurn;
+        }
+        const QRegularExpression translateExpression(QStringLiteral("translate\\s*\\(\\s*([^\\s,)]+)[\\s,]+([^\\s,)]+)\\s*\\)"));
+        const QRegularExpressionMatch translateMatch = translateExpression.match(transform);
+        if (translateMatch.hasMatch()) {
+            const qreal translatedX = KoUnit::parseValue(translateMatch.captured(1), 0.0);
+            const qreal translatedY = KoUnit::parseValue(translateMatch.captured(2), 0.0);
+            const qreal width = m_frameSize.width();
+            const qreal height = m_frameSize.height();
+            const qreal xDiff = width / 2.0 - qCos(-angle) * width / 2.0 + qSin(-angle) * height / 2.0;
+            const qreal yDiff = height / 2.0 - qSin(-angle) * width / 2.0 - qCos(-angle) * height / 2.0;
+            m_framePosX = translatedX - xDiff;
+            m_framePosY = translatedY - yDiff;
+        }
+    }
 }
 
 void DocxDrawReaderBackend::elementDrawFrame(KoXmlStreamReader &reader, OdfReaderContext *context)
 {
     Q_UNUSED(context);
     if (reader.isStartElement()) {
-        m_frameHasChart = false;
-        m_frameTextBoxContent.clear();
-        m_frameDrewDrawing = false;
-        m_frameFill.clear();
-        m_frameStroke.clear();
-        const auto attributes = reader.attributes();
-        m_frameKey = shapeKey(attributes);
-        m_frameName = attributes.value(QStringLiteral("draw:name")).toString();
-        if (m_frameName.isEmpty()) {
-            m_frameName = QStringLiteral("Text Box");
-        }
-        const qreal width = KoUnit::parseValue(attributes.value(QStringLiteral("svg:width")).toString(), 144.0);
-        const qreal height = KoUnit::parseValue(attributes.value(QStringLiteral("svg:height")).toString(), 96.0);
-        m_frameSize = QSizeF(qMax<qreal>(1.0, width), qMax<qreal>(1.0, height));
-        // The anchor type, not a nonzero position, determines whether an image
-        // is floating. Valid floating images are often positioned at (0, 0).
-        m_frameFloating = attributes.value(QStringLiteral("text:anchor-type")) != QLatin1StringView("as-char");
-        m_frameWrap.clear();
-        m_frameHorizontalRel.clear();
-        m_frameVerticalRel.clear();
-        m_frameHorizontalPos.clear();
-        m_frameVerticalPos.clear();
-        m_frameRunThrough.clear();
-        m_frameClip.clear();
-        const QString styleName = attributes.value(QStringLiteral("draw:style-name")).toString();
-        if (KoOdfStyle *style = m_context->styleManager()->style(styleName, QStringLiteral("graphic"))) {
-            if (KoOdfStyleProperties *properties = style->properties(QStringLiteral("style:graphic-properties"))) {
-                m_frameWrap = properties->attribute(QStringLiteral("style:wrap"));
-                m_frameHorizontalRel = properties->attribute(QStringLiteral("style:horizontal-rel"));
-                m_frameVerticalRel = properties->attribute(QStringLiteral("style:vertical-rel"));
-                m_frameHorizontalPos = properties->attribute(QStringLiteral("style:horizontal-pos"));
-                m_frameVerticalPos = properties->attribute(QStringLiteral("style:vertical-pos"));
-                m_frameRunThrough = properties->attribute(QStringLiteral("style:run-through"));
-                m_frameClip = properties->attribute(QStringLiteral("fo:clip"));
-                // Kept for text boxes, which need the frame's own fill and
-                // outline instead of a picture or a primitive shape's ones.
-                const QString fillType = properties->attribute(QStringLiteral("draw:fill"));
-                m_frameFill = fillType == QLatin1String("none") ? QString() : properties->attribute(QStringLiteral("draw:fill-color"));
-                const QString strokeType = properties->attribute(QStringLiteral("draw:stroke"));
-                m_frameStroke = strokeType == QLatin1String("none") ? QString() : properties->attribute(QStringLiteral("svg:stroke-color"));
-            }
-        }
-        m_framePosX = KoUnit::parseValue(attributes.value(QStringLiteral("svg:x")).toString(), 0.0);
-        m_framePosY = KoUnit::parseValue(attributes.value(QStringLiteral("svg:y")).toString(), 0.0);
-        m_frameRotation = 0;
-
-        // ODF rotates counterclockwise in radians; DrawingML rotates clockwise
-        // in 1/60000 degree units. The ODF translation includes the offset that
-        // keeps the frame center fixed, so remove it when recovering the DOCX
-        // top-left position.
-        const QString transform = attributes.value(QStringLiteral("draw:transform")).toString();
-        const QRegularExpression rotateExpression(QStringLiteral("rotate\\s*\\(\\s*([-+0-9.eE]+)\\s*\\)"));
-        const QRegularExpressionMatch rotationMatch = rotateExpression.match(transform);
-        if (rotationMatch.hasMatch()) {
-            const qreal angle = rotationMatch.captured(1).toDouble();
-            constexpr int FullTurn = 360 * 60000;
-            m_frameRotation = qRound(-angle * 180.0 * 60000.0 / M_PI) % FullTurn;
-            if (m_frameRotation < 0) {
-                m_frameRotation += FullTurn;
-            }
-            const QRegularExpression translateExpression(QStringLiteral("translate\\s*\\(\\s*([^\\s,)]+)[\\s,]+([^\\s,)]+)\\s*\\)"));
-            const QRegularExpressionMatch translateMatch = translateExpression.match(transform);
-            if (translateMatch.hasMatch()) {
-                const qreal translatedX = KoUnit::parseValue(translateMatch.captured(1), 0.0);
-                const qreal translatedY = KoUnit::parseValue(translateMatch.captured(2), 0.0);
-                const qreal width = m_frameSize.width();
-                const qreal height = m_frameSize.height();
-                const qreal xDiff = width / 2.0 - qCos(-angle) * width / 2.0 + qSin(-angle) * height / 2.0;
-                const qreal yDiff = height / 2.0 - qSin(-angle) * width / 2.0 - qCos(-angle) * height / 2.0;
-                m_framePosX = translatedX - xDiff;
-                m_framePosY = translatedY - yDiff;
-            }
-        }
+        beginFrame(reader.attributes());
     } else {
         // A frame whose only content is a text box, as produced for a floating
         // table, has no image or primitive shape of its own.  Unless one of
@@ -455,6 +508,14 @@ void DocxDrawReaderBackend::elementDrawObject(KoXmlStreamReader &reader, OdfRead
 
 void DocxDrawReaderBackend::elementDrawPath(KoXmlStreamReader &reader, OdfReaderContext *context)
 {
+    if (reader.namespaceUri() == KoXmlNS::draw && reader.name() == QLatin1StringView("g")) {
+        if (reader.isStartElement()) {
+            m_groups.push({reader.attributes(), {}, {}});
+        } else {
+            writeGroup(m_groups.pop());
+        }
+        return;
+    }
     if (reader.namespaceUri() != KoXmlNS::draw || reader.name() != QLatin1StringView("custom-shape")) { return; }
     if (!reader.isStartElement()) {
         if (!m_customShapes.isEmpty()) {
@@ -468,14 +529,16 @@ void DocxDrawReaderBackend::elementDrawPath(KoXmlStreamReader &reader, OdfReader
         return;
     }
     PresetShape shape = m_presetShapes.value(shapeKey(reader.attributes()));
-    if (!shape.preset.startsWith(QLatin1String("ooxml-"))) {
+    if (!shape.preset.startsWith(QLatin1String("ooxml-")) && (m_groups.isEmpty() || shape.vmlPath.isEmpty())) {
         // A custom geometry with no DrawingML preset cannot be written as a
         // preset shape. Keep its text and position as a rectangle text box
         // instead of failing the whole export; the outline is not preserved.
         warnDocx << "Custom shape has no DrawingML preset; exporting it as a rectangle text box";
         shape.preset = QStringLiteral("ooxml-rect");
     }
-    shape.preset.remove(0, 6);
+    if (shape.preset.startsWith(QLatin1String("ooxml-"))) {
+        shape.preset.remove(0, 6);
+    }
     elementDrawFrame(reader, context);
     const QString styleName = reader.attributes().value(QStringLiteral("draw:style-name")).toString();
     shape.fill = QStringLiteral("#5b9bd5");
@@ -604,9 +667,162 @@ void DocxDrawReaderBackend::writeTextBoxDrawing(const QString &name)
     writeDrawing(drawing, false, QString(), &shape);
 }
 
+void DocxDrawReaderBackend::writeGroup(DrawingGroup group)
+{
+    if (group.children.isEmpty()) {
+        return;
+    }
+
+    beginFrame(group.attributes);
+    const QRectF bounds = group.bounds;
+    const qint64 x = qRound64(bounds.x() * EmusPerPoint);
+    const qint64 y = qRound64(bounds.y() * EmusPerPoint);
+    const qint64 width = qMax<qint64>(1, qRound64(bounds.width() * EmusPerPoint));
+    const qint64 height = qMax<qint64>(1, qRound64(bounds.height() * EmusPerPoint));
+    const bool nested = !m_groups.isEmpty();
+    QString style;
+    if (nested) {
+        style = QStringLiteral("position:absolute;left:%1;top:%2;width:%3;height:%4;").arg(x).arg(y).arg(width).arg(height);
+    } else {
+        style = QStringLiteral("width:%1pt;height:%2pt;").arg(bounds.width()).arg(bounds.height());
+        if (m_frameFloating) {
+            const auto relative = [](const QString &value, const QString &paragraph) {
+                if (value == QLatin1String("page-content") || value == QLatin1String("frame-content")) {
+                    return QStringLiteral("margin");
+                }
+                if (value == QLatin1String("paragraph") || value == QLatin1String("paragraph-content") || value == QLatin1String("char")) {
+                    return paragraph;
+                }
+                return QStringLiteral("page");
+            };
+            style += QStringLiteral(
+                         "position:absolute;margin-left:%1pt;margin-top:%2pt;"
+                         "mso-position-horizontal-relative:%3;mso-position-vertical-relative:%4;z-index:%5;")
+                         .arg(bounds.x())
+                         .arg(bounds.y())
+                         .arg(relative(m_frameHorizontalRel, QStringLiteral("text")), relative(m_frameVerticalRel, QStringLiteral("line")))
+                         .arg(m_frameRunThrough == QLatin1String("foreground") ? 1 : -1);
+        }
+    }
+
+    QBuffer buffer;
+    KoXmlWriter *writer = m_context->m_documentWriter;
+    if (nested) {
+        DrawingGroup &parent = m_groups.top();
+        parent.bounds = parent.bounds.united(bounds);
+        buffer.setBuffer(&parent.children);
+        buffer.open(QIODevice::WriteOnly | QIODevice::Append);
+    }
+    KoXmlWriter nestedWriter(&buffer);
+    if (nested) {
+        writer = &nestedWriter;
+    }
+    const bool wrapParagraph = !nested && !m_context->m_insideParagraph;
+    const bool wrapRun = !nested && !m_context->m_insideRun;
+    if (wrapParagraph) {
+        writer->startElement("w:p");
+    }
+    if (wrapRun) {
+        writer->startElement("w:r");
+    }
+    if (!nested) {
+        writer->startElement("w:pict");
+        writer->addAttribute("xmlns:v", "urn:schemas-microsoft-com:vml");
+        writer->addAttribute("xmlns:o", "urn:schemas-microsoft-com:office:office");
+    }
+    writer->startElement("v:group");
+    writer->addAttribute("id", QStringLiteral("_x0000_s%1").arg(1024 + m_nextDrawingId++));
+    writer->addAttribute("o:spt", 203);
+    writer->addAttribute("style", style);
+    writer->addAttribute("coordorigin", QStringLiteral("%1,%2").arg(x).arg(y));
+    writer->addAttribute("coordsize", QStringLiteral("%1,%2").arg(width).arg(height));
+    writer->addCompleteElement(group.children.constData());
+    writer->endElement(); // v:group
+    if (!nested) {
+        writer->endElement();
+    } // w:pict
+    if (wrapRun) {
+        writer->endElement();
+    } // w:r
+    if (wrapParagraph) {
+        writer->endElement();
+    } // w:p
+}
+
+void DocxDrawReaderBackend::writeGroupChild(const EmbeddedImage &image, const PresetShape *shape)
+{
+    DrawingGroup &group = m_groups.top();
+    const QRectF bounds(QPointF(m_framePosX, m_framePosY), m_frameSize.expandedTo(QSizeF(0.01, 0.01)));
+    group.bounds = group.bounds.united(bounds);
+
+    const bool picture = !shape;
+    const bool textBox = shape && !shape->richText.isEmpty();
+    const bool custom = shape && (!shape->vmlPath.isEmpty() || shape->preset == QLatin1String("line"));
+    const char *tag = picture || textBox || custom ? "v:shape" : shape->preset == QLatin1String("ellipse") ? "v:oval" : "v:rect";
+    QString style = QStringLiteral("position:absolute;left:%1;top:%2;width:%3;height:%4;")
+                        .arg(qRound64(bounds.x() * EmusPerPoint))
+                        .arg(qRound64(bounds.y() * EmusPerPoint))
+                        .arg(qRound64(bounds.width() * EmusPerPoint))
+                        .arg(qRound64(bounds.height() * EmusPerPoint));
+    if (m_frameRotation) {
+        style += QStringLiteral("rotation:%1;").arg(m_frameRotation / 60000.0);
+    }
+    if (shape && (shape->flipH || shape->flipV)) {
+        style += QStringLiteral("flip:%1%2;").arg(shape->flipH ? QStringLiteral("x") : QString(), shape->flipV ? QStringLiteral("y") : QString());
+    }
+
+    QBuffer buffer(&group.children);
+    buffer.open(QIODevice::WriteOnly | QIODevice::Append);
+    KoXmlWriter writer(&buffer);
+    writer.startElement(tag);
+    writer.addAttribute("id", QStringLiteral("_x0000_s%1").arg(1024 + m_nextDrawingId++));
+    writer.addAttribute("style", style);
+    writer.addAttribute("filled", shape && !shape->fill.isEmpty() ? "t" : "f");
+    writer.addAttribute("stroked", shape && !shape->stroke.isEmpty() ? "t" : "f");
+    if (picture) {
+        writer.addAttribute("type", "#_x0000_t75");
+        writer.addAttribute("o:spt", 75);
+        writer.startElement("v:imagedata");
+        writer.addAttribute("r:id", image.relationshipId);
+        writer.endElement();
+    } else {
+        if (!shape->fill.isEmpty()) {
+            writer.addAttribute("fillcolor", shape->fill);
+        }
+        if (!shape->stroke.isEmpty()) {
+            writer.addAttribute("strokecolor", shape->stroke);
+        }
+        if (custom) {
+            writer.addAttribute("o:spt", 100);
+            writer.addAttribute("coordsize", shape->vmlPath.isEmpty() ? QStringLiteral("21600,21600") : shape->vmlCoordSize);
+            writer.addAttribute("path", shape->vmlPath.isEmpty() ? QStringLiteral("m0,0l21600,21600e") : shape->vmlPath);
+        } else if (textBox) {
+            writer.addAttribute("type", "#_x0000_t202");
+            writer.addAttribute("o:spt", 202);
+        }
+        if (textBox) {
+            writer.startElement("v:textbox");
+            writer.addAttribute("inset", "0mm,0mm,0mm,0mm");
+            writer.startElement("w:txbxContent");
+            writer.addCompleteElement(shape->richText.constData());
+            writer.endElement();
+            writer.endElement();
+        }
+    }
+    writer.endElement();
+}
+
 void DocxDrawReaderBackend::writeDrawing(const EmbeddedImage &image, bool chart, const QString &sourcePath, const PresetShape *shape)
 {
     m_frameDrewDrawing = true;
+    if (!m_groups.isEmpty()) {
+        if (chart) {
+            m_chartError = true;
+        } else {
+            writeGroupChild(image, shape);
+        }
+        return;
+    }
     const qint64 cx = qMax<qint64>(12700, qRound64(m_frameSize.width() * EmusPerPoint));
     const qint64 cy = qMax<qint64>(12700, qRound64(m_frameSize.height() * EmusPerPoint));
     KoXmlWriter *writer = m_context->m_documentWriter;

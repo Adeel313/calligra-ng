@@ -155,8 +155,18 @@ void KoShapeGroup::saveOdf(KoShapeSavingContext &context) const
     QList<KoShape *> shapes = this->shapes();
     std::sort(shapes.begin(), shapes.end(), KoShape::compareShapeZIndex);
 
+    // Group children save absolute coordinates. Apply the group's anchor
+    // offset to those coordinates so they remain relative to its reference.
+    const QTransform groupOffset = context.shapeOffset(this);
     foreach (KoShape *shape, shapes) {
+        const QTransform childOffset = context.shapeOffset(shape);
+        context.addShapeOffset(shape, childOffset * groupOffset);
         shape->saveOdf(context);
+        if (childOffset.isIdentity()) {
+            context.removeShapeOffset(shape);
+        } else {
+            context.addShapeOffset(shape, childOffset);
+        }
     }
 
     saveOdfCommonChildElements(context);

@@ -225,6 +225,12 @@ void OdfDrawReader::readCommonGraphicsElements(KoXmlStreamReader &reader)
         readElementDrawEllipse(reader);
     } else if (tagName == "draw:frame") {
         readElementDrawFrame(reader);
+    } else if (tagName == "draw:g") {
+        m_backend->elementDrawPath(reader, m_context);
+        while (reader.readNextStartElement()) {
+            readCommonGraphicsElements(reader);
+        }
+        m_backend->elementDrawPath(reader, m_context);
     } else if (tagName == "draw:line") {
         readElementDrawLine(reader);
     } else if (tagName == "draw:measure") {

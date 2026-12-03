@@ -1298,6 +1298,17 @@ KoInteractionStrategy *DefaultTool::createStrategy(KoPointerEvent *event)
     bool selectMultiple = event->modifiers() & Qt::ControlModifier;
     bool selectNextInStack = event->modifiers() & Qt::ShiftModifier;
     KoShape *shape = shapeManager->shapeAt(event->point, selectNextInStack ? KoFlake::NextUnselected : KoFlake::ShapeOnTop);
+    if (shape && !selectMultiple && !selectNextInStack && !select->isSelected(shape)) {
+        KoShape *selected = shapeManager->shapeAt(event->point, KoFlake::Selected);
+        if (selected && dynamic_cast<KoShapeGroup *>(selected->parent())) {
+            for (const KoShape *ancestor = selected->parent(); ancestor; ancestor = ancestor->parent()) {
+                if (ancestor == shape) {
+                    shape = selected;
+                    break;
+                }
+            }
+        }
+    }
 
     if (editableShape) {
         // manipulation of selected shapes goes first

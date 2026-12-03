@@ -62,8 +62,10 @@ bool FloatingAnchorStrategy::moveSubject()
         return false; // let's fake we moved to force another relayout
     }
 
-    // The bounding rect of the textshape in document coords
-    QRectF containerBoundingRect = m_anchor->shape()->parent()->boundingRect();
+    // The text shape's outline can extend beyond its frame to include layout
+    // content. Anchor coordinates are relative to the frame itself.
+    const KoShape *container = m_anchor->shape()->parent();
+    const QRectF containerBoundingRect = container->shapeToDocument(QRectF(QPointF(), container->size()));
 
     // The (to be calculated) reference rect for anchoring in document coords
     QRectF anchorBoundingRect;

@@ -10,10 +10,11 @@
 #include <QBuffer>
 #include <QByteArray>
 #include <QHash>
+#include <QRectF>
 #include <QScopedPointer>
 #include <QSizeF>
-#include <QString>
 #include <QStack>
+#include <QString>
 
 class KoXmlWriter;
 class OdfReaderContext;
@@ -53,15 +54,27 @@ private:
         QByteArray richText;
         QString fill;
         QString stroke;
+        QString vmlPath;
+        QString vmlCoordSize;
         bool flipH = false;
         bool flipV = false;
     };
 
+    struct DrawingGroup {
+        KoXmlStreamAttributes attributes;
+        QRectF bounds;
+        QByteArray children;
+    };
+
     //! Writes the text box of the enclosing draw:frame as a Word text box.
     void writeTextBoxDrawing(const QString &name);
+    void beginFrame(const KoXmlStreamAttributes &attributes);
+    void writeGroup(DrawingGroup group);
+    void writeGroupChild(const EmbeddedImage &image, const PresetShape *shape);
     void writePrimitive(KoXmlStreamReader &reader, const QString &preset, bool line);
     QHash<QString, PresetShape> m_presetShapes;
     QStack<PresetShape> m_customShapes;
+    QStack<DrawingGroup> m_groups;
     void writeDrawing(const EmbeddedImage &drawing, bool chart = false, const QString &sourcePath = QString(), const PresetShape *shape = nullptr);
     OdfReaderDocxContext *m_context = nullptr;
     QHash<QString, QByteArray> m_chartData;

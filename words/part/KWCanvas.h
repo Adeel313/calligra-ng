@@ -23,6 +23,7 @@ class QRect;
 
 class KWGui;
 class KWView;
+class KoTextShapeData;
 
 /**
  * This class is responsible for the rendering of the frames to
@@ -128,6 +129,11 @@ private Q_SLOTS:
     void pageSetupChanged();
 
 private:
+    KoShape *groupedObjectAt(const QPointF &point, KoShape *topShape, bool ignorePageText);
+    KoShape *textBoxAt(const QPointF &point);
+    KoShape *textBoxForTyping(const QKeyEvent *event);
+    KoTextShapeData *editableTextBoxData(KoShape *shape);
+    bool editTextBox(KoShape *shape);
     KWView *m_view;
 };
 

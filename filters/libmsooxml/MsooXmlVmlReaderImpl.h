@@ -12,6 +12,8 @@
 #ifndef MSOOXMLVMLREADER_IMPL_H
 #define MSOOXMLVMLREADER_IMPL_H
 
+#include <QRegularExpression>
+
 #include <math.h>
 
 #undef MSOOXML_CURRENT_NS
@@ -339,7 +341,10 @@ void MSOOXML_CURRENT_CLASS::createFrameStart(FrameStartElement startType)
         }
     }
 
-    if (!m_currentVMLProperties.wrapRead) {
+    if (startType == GroupStart && asChar && !m_currentVMLProperties.insideGroup) {
+        body->addAttribute("text:anchor-type", "as-char");
+        m_currentDrawStyle->addProperty("style:vertical-rel", "text");
+    } else if (!m_currentVMLProperties.wrapRead) {
         m_currentDrawStyle->addProperty("style:wrap", "none");
         if (asChar) { // Default
             body->addAttribute("text:anchor-type", "as-char");
@@ -1755,6 +1760,11 @@ static QString convertToEnhancedPath(const QString &source, QString &extraShapeF
     };
     int extraFormulaIndex = 1;
     QString parsedString = source;
+    // Word omits zero coordinates in comma-delimited VML paths. Expand
+    // them before consuming separators so the next coordinate stays in
+    // its original position.
+    static const QRegularExpression omittedCoordinate(QStringLiteral(R"((?<=[a-z,])(?=,)|(?<=,)(?=[a-z]|$))"));
+    parsedString.replace(omittedCoordinate, QStringLiteral("0"));
     QString returnedString;
     ConversionState state = CommandExpected;
     enum CommandType {
@@ -2411,13 +2421,17 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_shape()
 
     m_currentVMLProperties.wrapRead = false;
 
+    bool hasTextBox = false;
     while (!atEnd()) {
         readNext();
         BREAK_IF_END_OF(CURRENT_EL)
         if (isStartElement()) {
             TRY_READ_IF(imagedata)
-            // TODO: represent as draw:frame/draw:text-box
-            ELSE_TRY_READ_IF(textbox)
+            else if (name() == QLatin1StringView("textbox"))
+            {
+                TRY_READ(textbox)
+                hasTextBox = true;
+            }
             ELSE_TRY_READ_IF(stroke)
             ELSE_TRY_READ_IF(fill)
             ELSE_TRY_READ_IF(shadow)
@@ -2438,14 +2452,21 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_shape()
     // Checking for a special case where there is a picture and the shape is a rectangle
     // In this case we draw a simple frame, this because calligra atm. does not support
     // wmf/emf pictures are the background fill of an element
-    if (!m_currentVMLProperties.imagedataPath.isEmpty() && m_currentVMLProperties.shapePath == " M ?f4 ?f5 L ?f4 ?f11 ?f9 ?f11 ?f9 ?f5 Z N") {
+    const bool rectangularImage = m_currentVMLProperties.shapePath == " M ?f4 ?f5 L ?f4 ?f11 ?f9 ?f11 ?f9 ?f5 Z N"
+        || (type == QLatin1String("_x0000_t75") && m_currentVMLProperties.shapePath.isEmpty());
+    if (!m_currentVMLProperties.imagedataPath.isEmpty() && rectangularImage) {
         m_currentVMLProperties.filled = false;
         makeFrameInstead = true;
     }
 
+    const bool isTextBoxGeometry = m_currentVMLProperties.shapePath.isEmpty() || type == QLatin1String("_x0000_t202");
+    const bool makeTextFrame = hasTextBox && isTextBoxGeometry && !makeFrameInstead;
     if (m_outputFrames) {
-        if (makeFrameInstead) {
+        if (makeFrameInstead || makeTextFrame) {
             createFrameStart();
+            if (makeTextFrame) {
+                body->startElement("draw:text-box");
+            }
         } else {
             createFrameStart(CustomStart);
         }
@@ -2454,7 +2475,9 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_shape()
     (void)frameBuf.releaseWriter();
 
     if (m_outputFrames) {
-        if (makeFrameInstead) {
+        if (makeTextFrame) {
+            body->endElement(); // draw:text-box
+        } else if (makeFrameInstead) {
             body->startElement("draw:image");
             body->addAttribute("xlink:type", "simple");
             body->addAttribute("xlink:show", "embed");
