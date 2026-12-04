@@ -12,6 +12,7 @@
 
 #include <QList>
 #include <QUrl>
+#include <functional>
 
 #include "komain_export.h"
 
@@ -188,6 +189,8 @@ public:
     void deleteOpenPane(bool closing = false);
 
 protected:
+    void openTemplateWithSetup(const QUrl &url, const std::function<void()> &setup);
+
     /**
      * Set the templates resource path used. This is used by the start up widget to show
      * the correct templates.

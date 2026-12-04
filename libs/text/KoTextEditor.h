@@ -49,6 +49,7 @@ class QTextDocumentFragment;
 class QTextTable;
 class QString;
 class QMimeData;
+class QKeyEvent;
 
 /**
  * KoTextEditor is a wrapper around QTextCursor. It handles undo/redo and change
@@ -82,6 +83,8 @@ public:
      * userdata
      */
     static KoTextEditor *getTextEditorFromCanvas(KoCanvasBase *canvas);
+    static bool editTextShapeAt(KoCanvasBase *canvas, const QPointF &point, Qt::KeyboardModifiers modifiers);
+    static bool handleTextShapeKey(KoCanvasBase *canvas, QKeyEvent *event);
 
 public: // KoToolSelection overloads
     /// returns true if the wrapped QTextCursor has a selection.

@@ -1138,8 +1138,14 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
     // We need to set this as QDeclarativeView sets them a bit different from QAbstractScrollArea
     canvasController->setFrameStyle(QFrame::NoFrame);
     QPalette workspacePalette = canvasController->viewport()->palette();
-    workspacePalette.setColor(QPalette::Window, workspacePalette.color(QPalette::Midlight));
+    const bool lightWorkspace = workspacePalette.color(QPalette::Base).lightness() > workspacePalette.color(QPalette::Text).lightness();
+    const QColor workspaceColor = lightWorkspace ? QColor(0xe4, 0xe4, 0xe4) : workspacePalette.color(QPalette::Midlight);
+    workspacePalette.setColor(QPalette::Window, workspaceColor);
+    if (lightWorkspace) {
+        workspacePalette.setColor(QPalette::Base, workspaceColor);
+    }
     canvasController->viewport()->setPalette(workspacePalette);
+    m_canvas->setPalette(workspacePalette);
     canvasController->setFocusPolicy(Qt::NoFocus);
     // setScene(0);
 
@@ -1560,8 +1566,8 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         quickAccess->setToolButtonStyle(Qt::ToolButtonIconOnly);
         quickAccess->setContentsMargins(2, 0, 2, 0);
         quickAccess->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-        quickAccess->setStyleSheet(QStringLiteral(
-            "#ribbonQuickAccess { color: palette(text); background: palette(base); border: 0; border-radius: 4px; spacing: 2px; }"));
+        quickAccess->setStyleSheet(
+            QStringLiteral("#ribbonQuickAccess { color: palette(text); background: transparent; border: 0; border-radius: 4px; spacing: 2px; }"));
         populateQuickAccessLater(quickAccess, m_view->mainWindow(), m_view->actionCollection(), 30);
 
         auto *settingsButton = new QToolButton;
@@ -1603,9 +1609,9 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         searchButton->setDefaultAction(searchAction);
         searchButton->setText(i18n("Search Commands  (Alt+Q)"));
         searchButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        searchButton->setStyleSheet(QStringLiteral(
-            "#ribbonSearch { color: palette(text); background: palette(base); border: 0; border-radius: 4px; padding: 3px 10px; }"
-            "#ribbonSearch:hover { background: palette(alternate-base); }"));
+        searchButton->setStyleSheet(
+            QStringLiteral("#ribbonSearch { color: palette(text); background: transparent; border: 0; border-radius: 4px; padding: 3px 10px; }"
+                           "#ribbonSearch:hover { background: palette(alternate-base); }"));
 
         // Trailing group: commands help followed by the settings button.
         auto *trailingControls = new QWidget;

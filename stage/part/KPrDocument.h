@@ -148,6 +148,7 @@ public:
 
 public Q_SLOTS:
     void initEmpty() override;
+    void applyDefaultFontToBlankPresentation();
 
 Q_SIGNALS:
     /**

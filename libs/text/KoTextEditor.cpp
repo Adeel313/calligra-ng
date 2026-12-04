@@ -52,13 +52,20 @@
 #include "styles/KoTableCellStyle.h"
 #include "styles/KoTableStyle.h"
 #include <KoCanvasBase.h>
+#include <KoCanvasResourceManager.h>
+#include <KoInteractionTool.h>
 #include <KoSelection.h>
 #include <KoShapeController.h>
+#include <KoShapeGroup.h>
 #include <KoShapeManager.h>
+#include <KoText.h>
 #include <KoTextShapeDataBase.h>
+#include <KoToolManager.h>
+#include <KoViewConverter.h>
 
 #include <KLocalizedString>
 
+#include <QKeyEvent>
 #include <QRegularExpression>
 #include <QTextBlock>
 #include <QTextBlockFormat>
@@ -69,6 +76,7 @@
 #include <QTextList>
 #include <QTextTable>
 #include <QTextTableCell>
+#include <QWidget>
 
 #include <kundo2command.h>
 #include <utility>
@@ -236,6 +244,106 @@ KoTextEditor *KoTextEditor::getTextEditorFromCanvas(KoCanvasBase *canvas)
         }
     }
     return nullptr;
+}
+
+static KoTextShapeDataBase *editableTextShape(KoShape *shape)
+{
+    if (!shape || shape->shapeId() != QLatin1String("TextShapeID") || !shape->isSelectable() || shape->isContentProtected() || !shape->isVisible(true)) {
+        return nullptr;
+    }
+    return qobject_cast<KoTextShapeDataBase *>(shape->userData());
+}
+
+static bool activateShapeEditor(KoCanvasBase *canvas, KoShape *shape, KoTextShapeDataBase *data)
+{
+    auto *tools = KoToolManager::instance();
+    const QString textTool = QStringLiteral("TextToolFactory_ID");
+    if (tools->activeCanvasController() != canvas->canvasController() || !tools->toolById(canvas, textTool)) {
+        return false;
+    }
+    auto *selection = canvas->shapeManager()->selection();
+    const auto selected = selection->selectedShapes(KoFlake::TopLevelSelection);
+    if (selected.size() != 1 || selected.first() != shape) {
+        selection->deselectAll();
+        selection->select(shape, false);
+    }
+    if (tools->activeToolId() == textTool && canvas->resourceManager()->resource(KoText::CurrentTextDocument).value<void *>() != data->document()) {
+        tools->switchToolRequested(KoInteractionTool_ID);
+    }
+    tools->switchToolRequested(textTool);
+    if (auto *widget = canvas->canvasWidget()) {
+        widget->setFocus(Qt::OtherFocusReason);
+    }
+    return true;
+}
+
+bool KoTextEditor::editTextShapeAt(KoCanvasBase *canvas, const QPointF &point, Qt::KeyboardModifiers modifiers)
+{
+    if (modifiers != Qt::NoModifier) {
+        return false;
+    }
+    const QString active = KoToolManager::instance()->activeToolId();
+    if (active != KoInteractionTool_ID && active != QLatin1String("TextToolFactory_ID") && active != QLatin1String("KSpreadCellToolId")) {
+        return false;
+    }
+    auto *manager = canvas->shapeManager();
+    KoShape *hit = manager->shapeAt(point);
+    auto *group = hit ? dynamic_cast<KoShapeGroup *>(hit->parent()) : nullptr;
+    const QPointF margin = canvas->viewConverter()->viewToDocument(QPointF(3, 3));
+    const auto containsText = [&](KoShape *shape) {
+        return editableTextShape(shape) && shape->hitTest(point)
+            && QRectF(QPointF(), shape->size()).adjusted(margin.x(), margin.y(), -margin.x(), -margin.y()).contains(shape->documentToShape(point));
+    };
+    KoShape *target = containsText(hit) ? hit : nullptr;
+    if (!target && group) {
+        for (KoShape *member : group->shapes()) {
+            if (containsText(member) && (!target || KoShape::compareShapeZIndex(target, member))) {
+                target = member;
+            }
+        }
+    }
+    return target && activateShapeEditor(canvas, target, editableTextShape(target));
+}
+
+bool KoTextEditor::handleTextShapeKey(KoCanvasBase *canvas, QKeyEvent *event)
+{
+    if (event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) {
+        return false;
+    }
+    const bool enter = event->key() == Qt::Key_F2 || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+    if (!enter && (event->text().isEmpty() || !event->text().front().isPrint())) {
+        return false;
+    }
+    auto *tools = KoToolManager::instance();
+    const QString active = tools->activeToolId();
+    if (active != KoInteractionTool_ID && active != QLatin1String("TextToolFactory_ID")) {
+        return false;
+    }
+    if (tools->activeCanvasController() != canvas->canvasController() || !tools->toolById(canvas, QStringLiteral("TextToolFactory_ID"))) {
+        return false;
+    }
+    const auto selected = canvas->shapeManager()->selection()->selectedShapes(KoFlake::TopLevelSelection);
+    KoShape *shape = selected.size() == 1 ? selected.first() : nullptr;
+    auto *data = editableTextShape(shape);
+    if (!data
+        || (active == QLatin1String("TextToolFactory_ID")
+            && canvas->resourceManager()->resource(KoText::CurrentTextDocument).value<void *>() == data->document())) {
+        return false;
+    }
+    if (event->type() == QEvent::ShortcutOverride) {
+        event->accept();
+        return true;
+    }
+    if (!activateShapeEditor(canvas, shape, data)) {
+        return false;
+    }
+    if (auto *editor = KoTextDocument(data->document()).textEditor()) {
+        editor->movePosition(QTextCursor::End);
+    }
+    if (enter) {
+        event->accept();
+    }
+    return enter;
 }
 
 QTextCursor *KoTextEditor::cursor()

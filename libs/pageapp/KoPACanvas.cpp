@@ -13,6 +13,7 @@
 
 #include "KoPADocument.h"
 #include "KoPAView.h"
+#include "KoPAViewModeNormal.h"
 
 #include <kxmlguifactory.h>
 
@@ -78,6 +79,14 @@ void KoPACanvas::updateCanvas(const QRectF &rc)
 
 bool KoPACanvas::event(QEvent *e)
 {
+    if (e->type() == QEvent::ShortcutOverride && koPAView()) {
+        if (auto *mode = dynamic_cast<KoPAViewModeNormal *>(koPAView()->viewMode())) {
+            mode->shortcutOverrideEvent(static_cast<QKeyEvent *>(e));
+            if (e->isAccepted()) {
+                return true;
+            }
+        }
+    }
     if (toolProxy()) {
         if (e->type() == QEvent::TouchBegin || e->type() == QEvent::TouchUpdate || e->type() == QEvent::TouchEnd) {
             toolProxy()->touchEvent(dynamic_cast<QTouchEvent *>(e));

@@ -17,6 +17,7 @@
 #include "ui/Selection.h"
 
 #include <KoComponentData.h>
+#include <KoGlobal.h>
 #include <KoInteractionTool.h>
 #include <KoToolManager.h>
 
@@ -66,7 +67,15 @@ KoMainWindow *Part::createMainWindow()
 void Part::openTemplate(const QUrl &url)
 {
     m_document->map()->loadingInfo()->setLoadTemplate(true);
-    KoPart::openTemplate(url);
+    std::function<void()> setup;
+#ifdef Q_OS_WIN
+    if (KoGlobal::isInstalledTemplate(url.toLocalFile(), QStringLiteral("calligrasheets/templates/General/.source/Worksheet.kst"))) {
+        setup = [this] {
+            m_document->applyDefaultFontToBlankWorksheet();
+        };
+    }
+#endif
+    openTemplateWithSetup(url, setup);
     m_document->map()->deleteLoadingInfo();
     m_document->initConfig();
 }

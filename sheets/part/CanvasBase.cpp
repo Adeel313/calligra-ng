@@ -44,6 +44,7 @@
 // Calligra
 #include <KoPointerEvent.h>
 #include <KoShapeManager.h>
+#include <KoTextEditor.h>
 #include <KoToolProxy.h>
 #include <KoUnit.h>
 #include <KoZoomHandler.h>
@@ -311,6 +312,9 @@ void CanvasBase::mouseDoubleClicked(KoPointerEvent *event)
 
 void CanvasBase::keyPressed(QKeyEvent *event)
 {
+    if (doc()->isReadWrite() && KoTextEditor::handleTextShapeKey(this, event)) {
+        return;
+    }
     // flake
     if (d->toolProxy)
         d->toolProxy->keyPressEvent(event);

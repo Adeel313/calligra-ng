@@ -20,6 +20,7 @@
 #ifndef KPRPLACEHOLDERSHAPE_H
 #define KPRPLACEHOLDERSHAPE_H
 
+#include "stage_export.h"
 #include <KoShape.h>
 
 #define KPrPlaceholderShapeId "KPrPlaceholderShapeId"
@@ -30,7 +31,7 @@ class KoDocumentResourceManager;
 /**
  * This shape is used as placeholder as long as the shape is not modified
  */
-class KPrPlaceholderShape : public KoShape
+class STAGE_EXPORT KPrPlaceholderShape : public KoShape
 {
 public:
     KPrPlaceholderShape();

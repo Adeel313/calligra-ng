@@ -328,22 +328,32 @@ void KoModeBox::setOrientation(Qt::Orientation orientation)
         d->stack->setMinimumHeight(sheetsRibbon ? 0 : 128);
         QPalette ribbonPalette = palette();
         ribbonPalette.setColor(QPalette::Window, ribbonPalette.color(QPalette::Base));
+        const bool lightWordsRibbon = applicationName.contains(QLatin1String("words"), Qt::CaseInsensitive)
+            && ribbonPalette.color(QPalette::Base).lightness() > ribbonPalette.color(QPalette::Text).lightness();
+        const QColor ribbonBackground(0xf8, 0xf8, 0xf8);
+        if (lightWordsRibbon) {
+            ribbonPalette.setColor(QPalette::Window, ribbonBackground);
+            QPalette tabPalette = d->tabBar->palette();
+            tabPalette.setColor(QPalette::Window, ribbonBackground);
+            d->tabBar->setPalette(tabPalette);
+        }
         setPalette(ribbonPalette);
         setAutoFillBackground(true);
         // Words, Stage and Sheets share the Office treatment; other applications keep
         // their native tool docker appearance and palette.
         QString ribbonStyle = QStringLiteral(
-            "#wordsRibbon, #ribbonTabsRow { background: palette(base); }"
-            "#ribbonCommands QWidget { background-color: palette(base); }"
-            "#ribbonTabs::tab { padding: 4px 12px; border: 0; border-top: 3px solid transparent;"
-            "border-bottom: 3px solid transparent; background: transparent; }"
-            "#ribbonTabs::tab:selected { color: palette(highlight); border-bottom-color: palette(highlight); }"
-            "#ribbonTabs::tab:hover { background: palette(alternate-base); }"
-            "#ribbonCommands QToolButton { border: 1px solid transparent; border-radius: 3px; padding: 3px; }"
-            "#ribbonCommands QToolButton:hover { background: palette(alternate-base); border-color: palette(mid); }"
-            "#ribbonCommands QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }"
-            "#ribbonCommands QComboBox, #ribbonCommands QAbstractSpinBox { min-height: 22px; }"
-            "QLabel[ribbonGroupTitle=\"true\"] { color: palette(text); font-size: 11px; padding-top: 3px; }");
+                                  "#wordsRibbon, #ribbonTabsRow { background: %1; }"
+                                  "#ribbonCommands QWidget { background-color: %1; }"
+                                  "#ribbonTabs::tab { padding: 4px 12px; border: 0; border-top: 3px solid transparent;"
+                                  "border-bottom: 3px solid transparent; background: transparent; }"
+                                  "#ribbonTabs::tab:selected { color: palette(highlight); border-bottom-color: palette(highlight); }"
+                                  "#ribbonTabs::tab:hover { background: palette(alternate-base); }"
+                                  "#ribbonCommands QToolButton { border: 1px solid transparent; border-radius: 3px; padding: 3px; }"
+                                  "#ribbonCommands QToolButton:hover { background: palette(alternate-base); border-color: palette(mid); }"
+                                  "#ribbonCommands QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }"
+                                  "#ribbonCommands QComboBox, #ribbonCommands QAbstractSpinBox { min-height: 22px; }"
+                                  "QLabel[ribbonGroupTitle=\"true\"] { color: palette(text); font-size: 11px; padding-top: 3px; }")
+                                  .arg(lightWordsRibbon ? ribbonBackground.name() : QStringLiteral("palette(base)"));
         if (sheetsRibbon) {
             ribbonStyle += QStringLiteral(
                 "#ribbonTabs::tab { padding-top: 2px; padding-bottom: 2px; }"
@@ -1533,6 +1543,9 @@ void KoModeBox::routeOfficeOptions(const QString &toolId, const QList<QPointer<Q
             auto *group = new KoRibbonGroupWidget(customPage.page);
             group->setProperty("ribbonRoutedGroup", true);
             group->setProperty("ribbonGroupOrder", widget->property("ribbonGroupOrder"));
+            if (prefix == QLatin1String("stage") && toolId == QLatin1String("PictureToolFactoryId")) {
+                group->setProperty("stagePictureTools", true);
+            }
             if (spreadsheet && drawingTool && target.isEmpty()) {
                 group->setProperty("ribbonDrawingToolOnly", true);
                 group->setVisible(!customPage.page->property("sheetsChartFormatActive").toBool());
@@ -1556,6 +1569,9 @@ void KoModeBox::routeOfficeOptions(const QString &toolId, const QList<QPointer<Q
                 ++position;
             }
             layout->insertWidget(position, group);
+            if (group->property("stagePictureTools").toBool()) {
+                group->setVisible(customPage.page->property("stagePictureSelected").toBool());
+            }
             // A shape properties panel that only holds its "no properties"
             // placeholder would be an empty group on the tab, so it follows
             // whatever the panel currently has to show.

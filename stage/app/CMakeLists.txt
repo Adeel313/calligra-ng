@@ -9,10 +9,13 @@ include_directories(
 
 set(stage_KDEINIT_SRCS main.cpp )
 
-file(GLOB ICONS_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/../pics/*-apps-calligrastage.png")
-ecm_add_app_icon(stage_KDEINIT_SRCS ICONS ${ICONS_SRCS})
+if(NOT WIN32)
+    file(GLOB ICONS_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/../pics/*-apps-calligrastage.png")
+    ecm_add_app_icon(stage_KDEINIT_SRCS ICONS ${ICONS_SRCS})
+endif()
 
 add_executable(calligrastage ${stage_KDEINIT_SRCS})
+calligra_add_windows_icon(calligrastage)
 
 if (APPLE)
    set_target_properties(calligrastage PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.template)

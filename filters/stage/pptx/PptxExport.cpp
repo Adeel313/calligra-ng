@@ -75,6 +75,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <memory>
 
 K_PLUGIN_FACTORY_WITH_JSON(PptxExportFactory, "calligra_filter_odp2pptx.json", registerPlugin<PptxExport>();)
@@ -123,6 +124,9 @@ struct SlideObject {
     KoShape *shape = nullptr;
     KoShape *textShape = nullptr;
     KoTextShapeDataBase *textData = nullptr;
+    bool emptyPlaceholder = false;
+    QString placeholderType;
+    int placeholderIndex = -1;
     QTextTable *table = nullptr;
     QByteArray imageData;
     bool imageFill = false;
@@ -361,6 +365,10 @@ void collectShape(KoShape *shape, QList<SlideObject> &objects, int &nextObjectId
         }
     }
     object.textData = qobject_cast<KoTextShapeDataBase *>(shape->userData());
+    if (auto *placeholder = dynamic_cast<KPrPlaceholderShape *>(shape)) {
+        object.textData = qobject_cast<KoTextShapeDataBase *>(placeholder->userData());
+        object.emptyPlaceholder = object.textData != nullptr;
+    }
     if (auto *pattern = dynamic_cast<KoPatternBackground *>(shape->background().data())) {
         KoImageData *data = pattern->patternData();
         if (data && isEmbeddableImageSuffix(data->suffix().toLower())) {
@@ -751,7 +759,9 @@ void writeTextBody(QXmlStreamWriter &xml, const SlideObject &object, QTextDocume
             xml.writeEndElement();
         }
         xml.writeEndElement();
-        for (QTextBlock::Iterator it = block.begin(); !it.atEnd(); ++it) {
+        // Stage stores its on-screen prompt in the placeholder's text
+        // document. PowerPoint supplies its own prompt for an empty shape.
+        for (QTextBlock::Iterator it = block.begin(); !object.emptyPlaceholder && !it.atEnd(); ++it) {
             const QTextFragment fragment = it.fragment();
             if (!fragment.isValid()) continue;
             QTextCharFormat fmt = block.charFormat();
@@ -1041,7 +1051,19 @@ void writeObjectXml(QXmlStreamWriter &xml, const SlideObject &object, int imageR
     xml.writeAttribute(QStringLiteral("id"), QString::number(object.objectId));
     xml.writeAttribute(QStringLiteral("name"), shape->name().isEmpty() ? QStringLiteral("Shape %1").arg(object.objectId) : shape->name());
     xml.writeEmptyElement(straightConnector ? QStringLiteral("p:cNvCxnSpPr") : QStringLiteral("p:cNvSpPr"));
-    xml.writeEmptyElement(QStringLiteral("p:nvPr")); xml.writeEndElement();
+    if (!straightConnector && object.placeholderType.isEmpty() && shape->shapeId() == QLatin1String("TextShapeID")) {
+        xml.writeAttribute(QStringLiteral("txBox"), QStringLiteral("1"));
+    }
+    xml.writeStartElement(QStringLiteral("p:nvPr"));
+    if (!object.placeholderType.isEmpty()) {
+        xml.writeEmptyElement(QStringLiteral("p:ph"));
+        xml.writeAttribute(QStringLiteral("type"), object.placeholderType);
+        if (object.placeholderIndex >= 0) {
+            xml.writeAttribute(QStringLiteral("idx"), QString::number(object.placeholderIndex));
+        }
+    }
+    xml.writeEndElement();
+    xml.writeEndElement();
     xml.writeStartElement(QStringLiteral("p:spPr"));
     xml.writeStartElement(QStringLiteral("a:xfrm"));
     if (straightConnector) {
@@ -1233,6 +1255,41 @@ QString drawingMlPlaceholderType(const QString &presentationObject)
     if (presentationObject == QLatin1String("chart")) return QStringLiteral("chart");
     if (presentationObject == QLatin1String("image") || presentationObject == QLatin1String("graphic")) return QStringLiteral("pic");
     return QStringLiteral("body");
+}
+
+void assignSlidePlaceholders(QList<SlideObject> &objects, qsizetype firstSlideObject, const KPrPageLayout *layout, const QSizeF &pageSize)
+{
+    const auto placeholders = layout ? layout->placeholders() : QList<KPrPlaceholder *>();
+    QSet<int> usedIndexes;
+    for (qsizetype objectIndex = firstSlideObject; objectIndex < objects.size(); ++objectIndex) {
+        SlideObject &object = objects[objectIndex];
+        if (!object.textData || object.table || object.inGroup) {
+            continue;
+        }
+        const QString presentationClass = object.shape->additionalAttribute("presentation:class");
+        if (presentationClass.isEmpty()) {
+            continue;
+        }
+        const QPointF center = object.shape->absoluteTransformation(nullptr).map(QRectF(QPointF(), object.shape->size()).center());
+        qreal nearestDistance = std::numeric_limits<qreal>::max();
+        for (int index = 0; index < placeholders.size(); ++index) {
+            if (usedIndexes.contains(index) || placeholders[index]->presentationObject() != presentationClass) {
+                continue;
+            }
+            const QPointF offset = placeholders[index]->rect(pageSize).center() - center;
+            const qreal distance = QPointF::dotProduct(offset, offset);
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                object.placeholderIndex = index;
+            }
+        }
+        if (object.placeholderIndex >= 0) {
+            usedIndexes.insert(object.placeholderIndex);
+        }
+        if (object.emptyPlaceholder || object.placeholderIndex >= 0) {
+            object.placeholderType = drawingMlPlaceholderType(presentationClass);
+        }
+    }
 }
 
 // Identifies a layout by its placeholder types and positions, in page units.
@@ -1485,7 +1542,11 @@ KoFilter::ConversionStatus PptxExport::convert(const QByteArray &from, const QBy
             for (auto *shape : slide->masterPage()->shapes())
                 collectMaster(collectMaster, shape);
         }
+        const qsizetype firstSlideObject = objects.size();
         for (KoShape *shape : page->shapes()) collectShape(shape, objects, nextObjectId);
+        if (const auto *slide = dynamic_cast<const KPrPage *>(page)) {
+            assignSlidePlaceholders(objects, firstSlideObject, slide->layout(), page->size());
+        }
         int nextImageId = 0;
         int nextRelationshipId = 2;
         QHash<QString, int> slideHyperlinkIds;

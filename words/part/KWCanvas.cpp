@@ -455,7 +455,7 @@ void KWCanvas::inputMethodEvent(QInputMethodEvent *event)
 void KWCanvas::paintEvent(QPaintEvent *ev)
 {
     QPainter painter(this);
-    painter.eraseRect(ev->rect());
+    painter.fillRect(ev->rect(), palette().brush(QPalette::Window));
     paint(painter, ev->rect()); // In KWCanvasBase
 
     painter.end();

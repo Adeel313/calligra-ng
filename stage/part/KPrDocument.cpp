@@ -11,6 +11,7 @@
 #include "KPrFactory.h"
 #include "KPrMasterPage.h"
 #include "KPrPage.h"
+#include "KPrPlaceholderShape.h"
 #include "KPrPlaceholderShapeFactory.h"
 #include "KPrShapeApplicationData.h"
 #include "KPrSoundCollection.h"
@@ -20,10 +21,16 @@
 #include "commands/KPrDeleteSlidesCommand.h"
 #include "pagelayout/KPrPageLayouts.h"
 #include "tools/KPrPlaceholderToolFactory.h"
+#include <KoDocumentResourceManager.h>
+#include <KoGlobal.h>
 #include <KoPALoadingContext.h>
 #include <KoPASavingContext.h>
+#include <KoParagraphStyle.h>
 #include <KoShapeLoadingContext.h>
 #include <KoShapeRegistry.h>
+#include <KoStyleManager.h>
+#include <KoText.h>
+#include <KoTextShapeDataBase.h>
 #include <KoToolRegistry.h>
 #include <KoXmlNS.h>
 #include <KoXmlWriter.h>
@@ -35,6 +42,7 @@
 #include <QCoreApplication>
 #include <QGlobalStatic>
 #include <QStandardPaths>
+#include <QTextCursor>
 #include <QTimer>
 
 class InitOnce
@@ -281,8 +289,44 @@ void KPrDocument::initEmpty()
         showLoadingErrorDialog();
         KoPADocument::initEmpty();
     }
+    applyDefaultFontToBlankPresentation();
     resetURL();
     setOutputMimeType("application/vnd.openxmlformats-officedocument.presentationml.presentation");
+}
+
+void KPrDocument::applyDefaultFontToBlankPresentation()
+{
+    const QString fontFamily = KoGlobal::preferredDocumentFontFamily();
+    if (fontFamily.isEmpty()) {
+        return;
+    }
+
+    auto *styles = resourceManager()->resource(KoText::StyleManager).value<KoStyleManager *>();
+    if (styles) {
+        styles->defaultCharacterStyle()->setFontFamily(fontFamily);
+        styles->defaultParagraphStyle()->setFontFamily(fontFamily);
+        for (KoParagraphStyle *style : styles->paragraphStyles()) {
+            style->setFontFamily(fontFamily);
+        }
+    }
+
+    QTextCharFormat font;
+    font.setProperty(QTextFormat::FontFamily, fontFamily);
+    font.setFontFamilies({fontFamily});
+    for (KoPAPageBase *page : pages(true) + pages()) {
+        for (KoShape *shape : page->shapes()) {
+            const auto *placeholder = dynamic_cast<KPrPlaceholderShape *>(shape);
+            auto *data = qobject_cast<KoTextShapeDataBase *>(placeholder ? placeholder->userData() : shape->userData());
+            if (data) {
+                QTextCursor cursor(data->document());
+                cursor.select(QTextCursor::Document);
+                cursor.mergeBlockCharFormat(font);
+                cursor.mergeCharFormat(font);
+            }
+        }
+    }
+    undoStack()->clear();
+    setModified(false);
 }
 
 KPrShapeAnimations &KPrDocument::animationsByPage(KoPAPageBase *page)

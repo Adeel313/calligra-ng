@@ -192,7 +192,7 @@ QString excelFormula(QString formula)
     return formula;
 }
 
-QByteArray stylesXml(const QList<Style> &styles, const QList<Style> &conditionalStyles)
+QByteArray stylesXml(const QList<Style> &styles, const QList<Style> &conditionalStyles, const QString &defaultFontFamily)
 {
     QHash<QString, int> customFormatIds;
     for (const Style &style : styles) {
@@ -218,7 +218,12 @@ QByteArray stylesXml(const QList<Style> &styles, const QList<Style> &conditional
                 xml.writeEmptyElement(QStringLiteral("sz")); xml.writeAttribute(QStringLiteral("val"), QString::number(s->fontSize()));
                 xml.writeEmptyElement(QStringLiteral("name")); xml.writeAttribute(QStringLiteral("val"), s->fontFamily().isEmpty() ? QStringLiteral("Calibri") : s->fontFamily());
                 if (s->fontColor().isValid()) { xml.writeEmptyElement(QStringLiteral("color")); xml.writeAttribute(QStringLiteral("rgb"), colorValue(s->fontColor())); }
-            } else { xml.writeEmptyElement(QStringLiteral("sz")); xml.writeAttribute(QStringLiteral("val"), QStringLiteral("11")); xml.writeEmptyElement(QStringLiteral("name")); xml.writeAttribute(QStringLiteral("val"), QStringLiteral("Calibri")); }
+            } else {
+                xml.writeEmptyElement(QStringLiteral("sz"));
+                xml.writeAttribute(QStringLiteral("val"), QStringLiteral("11"));
+                xml.writeEmptyElement(QStringLiteral("name"));
+                xml.writeAttribute(QStringLiteral("val"), defaultFontFamily);
+            }
             xml.writeEndElement();
         };
         writeFont(nullptr); for (const Style &s : styles) writeFont(&s); xml.writeEndElement();
@@ -1844,7 +1849,10 @@ KoFilter::ConversionStatus XlsxExport::convert(const QByteArray &from, const QBy
         }
         Q_EMIT sigProgress((i + 1) * 100 / sheets.size());
     }
-    if (!write(QStringLiteral("xl/styles.xml"), stylesXml(styles, conditionalStyles))) return CreationError;
+    const Style *defaultStyle = document->map()->styleManager()->defaultStyle();
+    const QString defaultFontFamily = defaultStyle->hasAttribute(Style::FontFamily) ? defaultStyle->fontFamily() : QStringLiteral("Calibri");
+    if (!write(QStringLiteral("xl/styles.xml"), stylesXml(styles, conditionalStyles, defaultFontFamily)))
+        return CreationError;
     qCDebug(lcXlsxTiming, "XLSX export: finished at %lld ms", (long long)timer.elapsed());
     return OK;
 }

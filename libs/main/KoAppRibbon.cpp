@@ -1,13 +1,15 @@
 /* SPDX-License-Identifier: LGPL-2.0-or-later */
 #include "KoAppRibbon.h"
 
+#include "KoDocument.h"
 #include "KoMainWindow.h"
 #include "KoView.h"
-#include "KoDocument.h"
+#include <KActionCollection>
+#include <KLocalizedString>
 #include <KoCanvasBase.h>
 #include <KoCanvasResourceManager.h>
-#include <KoCreateShapesTool.h>
 #include <KoChartInterface.h>
+#include <KoCreateShapesTool.h>
 #include <KoFlake.h>
 #include <KoModeBoxFactory.h>
 #include <KoProperties.h>
@@ -19,16 +21,16 @@
 #include <KoShapeController.h>
 #include <KoShapeFactoryBase.h>
 #include <KoShapeManager.h>
-#include <commands/KoShapeSizeCommand.h>
-#include <KoShapeRegistry.h>
-#include <KoToolManager.h>
-#include <KoToolBase.h>
-#include <KoTextEditor.h>
-#include <KoViewConverter.h>
 #include <KoShapePaintingContext.h>
+#include <KoShapeRegistry.h>
+#include <KoText.h>
+#include <KoTextEditor.h>
+#include <KoTextShapeDataBase.h>
+#include <KoToolBase.h>
+#include <KoToolManager.h>
+#include <KoViewConverter.h>
+#include <commands/KoShapeSizeCommand.h>
 #include <memory>
-#include <KActionCollection>
-#include <KLocalizedString>
 
 #include <QDialog>
 #include <QCheckBox>
@@ -78,6 +80,37 @@ bool isPictureShape(KoShape *shape)
         }
     }
     return false;
+}
+
+bool isEditingShapeText(KoCanvasBase *canvas, KoShape *shape)
+{
+    if (KoToolManager::instance()->activeToolId() != QLatin1String("TextToolFactory_ID")) {
+        return false;
+    }
+    auto *data = qobject_cast<KoTextShapeDataBase *>(shape->userData());
+    return data && canvas->resourceManager()->resource(KoText::CurrentTextDocument).value<void *>() == data->document();
+}
+
+bool isDrawingToolActive(KoCanvasBase *canvas)
+{
+    auto *manager = KoToolManager::instance();
+    const QString tool = manager->activeToolId();
+    return manager->activeCanvasController() == canvas->canvasController()
+        && (tool == QLatin1String("KoPencilTool") || tool == QLatin1String("CreatePathTool") || tool == QLatin1String("ConnectionTool"));
+}
+
+void trackDrawingTool(QAction *action, KoCanvasBase *canvas, const QString &toolId)
+{
+    auto *manager = KoToolManager::instance();
+    action->setCheckable(true);
+    const auto sync = [action, canvas, toolId, manager] {
+        action->setChecked(manager->activeCanvasController() == canvas->canvasController() && manager->activeToolId() == toolId);
+    };
+    QObject::connect(manager, &KoToolManager::changedTool, action, [sync](KoCanvasController *, int) {
+        sync();
+    });
+    QObject::connect(action, &QAction::triggered, action, sync);
+    sync();
 }
 
 QMenu *findMenu(KoMainWindow *window, const QString &name)
@@ -908,15 +941,18 @@ void populateStage(KoView *view, KoCanvasBase *canvas, const QList<Page> &pages)
         {"ConnectionTool", i18n("Connector"), "draw-connector"}
     };
     for (const Command &command : drawingTools) {
-        if (!findAction(view, QLatin1String(command.id))
-            && KoToolManager::instance()->toolById(canvas, QLatin1String(command.id))) {
-            auto *action = new QAction(QIcon::fromTheme(QLatin1String(command.icon)), command.text, view);
-            const QString toolId = QLatin1String(command.id);
+        const QString toolId = QLatin1String(command.id);
+        QAction *action = findAction(view, toolId);
+        if (!action && KoToolManager::instance()->toolById(canvas, toolId)) {
+            action = new QAction(QIcon::fromTheme(QLatin1String(command.icon)), command.text, view);
             view->actionCollection()->addAction(toolId, action);
             QObject::connect(action, &QAction::triggered, view, [canvas, toolId] {
                 KoToolManager::instance()->switchToolRequested(toolId);
                 canvas->canvasWidget()->setFocus(Qt::OtherFocusReason);
             });
+        }
+        if (action) {
+            trackDrawingTool(action, canvas, toolId);
         }
     }
     for (const Command &command : commands) {
@@ -988,7 +1024,9 @@ void populateStage(KoView *view, KoCanvasBase *canvas, const QList<Page> &pages)
             shapeFormat.append(format);
         }
     }
-    addGroup(page("stageShapeFormatPage"), i18n("Format"), shapeFormat, -1);
+    if (auto *textStyling = addGroup(page("stageShapeFormatPage"), i18n("Text Styling"), shapeFormat, 0)) {
+        textStyling->setProperty("ribbonGroupOrder", 20);
+    }
     if (auto *box = view->mainWindow()->findChild<QWidget *>(QStringLiteral("wordsRibbon"))) {
         for (const QString &tool : {QStringLiteral("TextToolFactory_ID"), QStringLiteral("InteractionTool"),
                                     QStringLiteral("KoPABackgroundTool"), QStringLiteral("ConnectionTool"), QStringLiteral("CreatePathTool"),
@@ -1006,6 +1044,9 @@ void populateStage(KoView *view, KoCanvasBase *canvas, const QList<Page> &pages)
         bool equationSelected = false;
         const QList<KoShape *> selected = canvas->shapeManager()->selection()->selectedShapes();
         for (KoShape *shape : selected) {
+            if (isEditingShapeText(canvas, shape)) {
+                continue;
+            }
             bool isEquation = false;
             for (KoShape *candidate = shape; candidate; candidate = candidate->parent()) {
                 isEquation = isEquation || candidate->shapeId() == QLatin1String("FormulaShapeID");
@@ -1021,12 +1062,21 @@ void populateStage(KoView *view, KoCanvasBase *canvas, const QList<Page> &pages)
             }
         }
         const bool equationOnly = equationSelected && !shapeSelected && !pictureSelected;
-        shapePage->setProperty("ribbonContextActive", shapeSelected || pictureSelected || (equationSelected && !equationOnly));
+        shapePage->setProperty("stagePictureSelected", pictureSelected);
+        for (QWidget *group : shapePage->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (group->property("stagePictureTools").toBool()) {
+                group->setVisible(pictureSelected);
+            }
+        }
+        shapePage->setProperty("ribbonContextActive", shapeSelected || pictureSelected || (equationSelected && !equationOnly) || isDrawingToolActive(canvas));
         KoTextEditor *editor = KoTextEditor::getTextEditorFromCanvas(canvas);
         tablePage->setProperty("ribbonContextActive", !equationSelected && editor && editor->tableAtCursor());
         equationPage->setProperty("ribbonContextActive", equationOnly);
     };
     QObject::connect(canvas->shapeManager()->selection(), &KoSelection::selectionChanged, shapePage, updateContext);
+    QObject::connect(KoToolManager::instance(), &KoToolManager::changedTool, shapePage, [updateContext](KoCanvasController *, int) {
+        updateContext();
+    });
     QObject::connect(canvas->resourceManager(), &KoCanvasResourceManager::canvasResourceChanged, tablePage, [=](int, const QVariant &) { updateContext(); });
     updateContext();
     // Colour the text and shape formatting actions shown by the pages, which
@@ -1195,6 +1245,7 @@ void populate(KoView *view, KoCanvasBase *canvas, const QList<Page> &pages, QWid
                     KoToolManager::instance()->switchToolRequested(toolId);
                     canvas->canvasWidget()->setFocus(Qt::OtherFocusReason);
                 });
+                trackDrawingTool(action, canvas, toolId);
                 actions.append(action);
             }
             // All drawing tools fit one row at large size, which keeps the
@@ -1537,8 +1588,13 @@ void KoAppRibbon::configure(KoModeBoxFactory &factory, KoView *view, KoCanvasBas
                                     widthSpin, heightSpin, selectedEquationShape] {
             bool chartSelected = false;
             bool equationSelected = false;
+            bool shapeSelected = false;
             const QList<KoShape *> shapes = canvas->shapeManager()->selection()->selectedShapes(KoFlake::StrippedSelection);
             for (KoShape *shape : shapes) {
+                if (isEditingShapeText(canvas, shape)) {
+                    continue;
+                }
+                shapeSelected = true;
                 for (KoShape *candidate = shape; candidate && (!chartSelected || !equationSelected); candidate = candidate->parent()) {
                     chartSelected = chartSelected || candidate->shapeId() == QLatin1String(ChartShapeId);
                     equationSelected = equationSelected || candidate->shapeId() == QLatin1String("FormulaShapeID");
@@ -1579,10 +1635,9 @@ void KoAppRibbon::configure(KoModeBoxFactory &factory, KoView *view, KoCanvasBas
             }
 
             const bool returningFromEquation = shapeFormat->property("sheetsEquationContextActive").toBool();
-            const bool shapeSelected = !shapes.isEmpty();
             const bool wasChartFormat = shapeFormat->property("sheetsChartFormatActive").toBool();
             shapeFormat->setProperty("sheetsChartFormatActive", chartSelected);
-            shapeFormat->setProperty("ribbonContextActive", chartSelected || shapeSelected);
+            shapeFormat->setProperty("ribbonContextActive", chartSelected || shapeSelected || isDrawingToolActive(canvas));
 
             const QString title = chartSelected ? i18n("Chart Format") : i18n("Shape Format");
             if (shapeFormat->property("ribbonPageTitle").toString() != title) {
@@ -1660,7 +1715,7 @@ void KoAppRibbon::configure(KoModeBoxFactory &factory, KoView *view, KoCanvasBas
     auto *trailing = new QWidget;
     auto *layout = new QHBoxLayout(trailing);
     layout->setContentsMargins(6, 0, 6, 0);
-    auto *search = new QAction(QIcon::fromTheme(QStringLiteral("edit-find")), i18n("Search Commands"), view);
+    auto *search = new QAction(KoRibbonIcons::forThemeIcon(QStringLiteral("edit-find")), i18n("Search Commands"), view);
     search->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Q));
     view->addAction(search);
     QObject::connect(search, &QAction::triggered, view, [view] { searchCommands(view); });
@@ -1670,7 +1725,7 @@ void KoAppRibbon::configure(KoModeBoxFactory &factory, KoView *view, KoCanvasBas
     searchButton->setAutoRaise(true);
     layout->addWidget(searchButton);
     auto *settings = new QToolButton(trailing);
-    settings->setIcon(QIcon::fromTheme(QStringLiteral("application-menu")));
+    settings->setIcon(KoRibbonIcons::forThemeIcon(QStringLiteral("configure"), QIcon::fromTheme(QStringLiteral("application-menu"))));
     settings->setToolTip(i18n("Settings"));
     settings->setAccessibleName(i18n("Settings"));
     settings->setAutoRaise(true);

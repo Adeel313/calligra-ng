@@ -11,18 +11,19 @@
 #include <QObject>
 
 class QToolButton;
+class QTransform;
 class QWidget;
 
 class KPrView;
+class KUndo2MagicString;
 class KoProperties;
+class KoShape;
 class KoUnitDoubleSpinBox;
 
 /**
  * Fills the contextual Shape Format tab of Stage.
  *
- * The tab follows the PowerPoint "Drawing Tools" layout: a gallery that inserts
- * preset shapes and a gallery of shape styles, in front of the arrange, size and
- * line controls that come from the shape tool itself.
+ * Hosts the preset galleries and selection controls alongside the shape tool.
  */
 class KPrFormatTab : public QObject
 {
@@ -33,11 +34,14 @@ public:
 private:
     QWidget *createInsertShapesGroup();
     QWidget *createShapeStylesGroup();
+    QWidget *createObjectToolsGroup();
     QWidget *createSizeGroup();
     void insertShape(const QString &preset);
     void applyStyle(const QColor &fill, const QColor &stroke, bool filled);
     void updateSizeFields();
     void applySize();
+    void rotateSelection(qreal angle);
+    void transformSelection(const QList<KoShape *> &shapes, const QTransform &transform, const KUndo2MagicString &label);
 
     KPrView *m_view;
     QWidget *m_page;

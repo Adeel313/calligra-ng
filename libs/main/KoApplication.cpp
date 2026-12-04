@@ -47,6 +47,10 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
+#ifdef Q_OS_WIN
+#include <QFileIconProvider>
+#include <QFileInfo>
+#endif
 #include <QMimeDatabase>
 #include <QPluginLoader>
 #include <QProcessEnvironment>
@@ -130,7 +134,14 @@ KoApplication::KoApplication(const QByteArray &nativeMimeType, const QString &wi
     KLocalizedString::setApplicationDomain(aboutData->componentName().toLatin1().data());
     KAboutData::setApplicationData(*aboutData);
 
-    setWindowIcon(QIcon::fromTheme(windowIconName, windowIcon()));
+    QIcon icon = QIcon::fromTheme(windowIconName, windowIcon());
+#ifdef Q_OS_WIN
+    const QIcon executableIcon = QFileIconProvider().icon(QFileInfo(applicationFilePath()));
+    if (!executableIcon.isNull()) {
+        icon = executableIcon;
+    }
+#endif
+    setWindowIcon(icon);
 
     KCrash::initialize();
 

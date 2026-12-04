@@ -235,8 +235,13 @@ Styles Odf::loadAutoStyles(StyleManager *styles, KoOdfStylesReader &stylesReader
 void Odf::saveStyles(StyleManager *manager, KoGenStyles &mainStyles, Localization *locale)
 {
     debugSheetsODF << "StyleManager: Saving default cell style";
-    KoGenStyle defStyle = KoGenStyle(KoGenStyle::TableCellStyle, "table-cell");
-    saveStyle(manager->defaultStyle(), defStyle, mainStyles, manager, locale);
+    const CustomStyle *defaultStyle = manager->defaultStyle();
+    KoGenStyle defStyle(KoGenStyle::TableCellStyle, "table-cell");
+    saveStyle(defaultStyle, defaultStyle->definedKeys(manager), defStyle, mainStyles, manager, locale);
+    if (!defStyle.isEmpty()) {
+        defStyle.setDefaultStyle(true);
+        mainStyles.insert(defStyle);
+    }
 
     manager->clearOasisStyles();
     QStringList styleNames = manager->styleNames(false);

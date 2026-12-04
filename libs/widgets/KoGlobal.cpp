@@ -10,6 +10,7 @@
 #include <KoConfig.h>
 #include <KoResourcePaths.h>
 
+#include <QFileInfo>
 #include <QFont>
 #include <QFontDatabase>
 #include <QFontInfo>
@@ -58,6 +59,33 @@ QFont KoGlobal::_defaultFont()
     // debugWidgets<<"QFontInfo(font).pointSize() :"<<QFontInfo(font).pointSize();
     // debugWidgets<<"font.name() :"<<font.family ();
     return font;
+}
+
+QString KoGlobal::preferredDocumentFontFamily()
+{
+#ifdef Q_OS_WIN
+    for (const QString &family : {QStringLiteral("Aptos"), QStringLiteral("Calibri")}) {
+        if (QFontDatabase::hasFamily(family)) {
+            return family;
+        }
+    }
+#endif
+    return {};
+}
+
+bool KoGlobal::isInstalledTemplate(const QString &fileName, const QString &relativePath)
+{
+    const QString canonicalPath = QFileInfo(fileName).canonicalFilePath();
+    if (canonicalPath.isEmpty()) {
+        return false;
+    }
+    const auto locations = KoResourcePaths::findAllResources("data", relativePath);
+    for (const QString &location : locations) {
+        if (canonicalPath.compare(QFileInfo(location).canonicalFilePath(), Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 QStringList KoGlobal::_listOfLanguageTags()

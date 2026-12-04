@@ -39,6 +39,7 @@
 #include <KoDocumentInfoDlg.h>
 #include <KoDocumentRdfBase.h>
 #include <KoDocumentResourceManager.h>
+#include <KoGlobal.h>
 #include <KoGridData.h>
 #include <KoInlineTextObjectManager.h>
 #include <KoListLevelProperties.h>
@@ -615,10 +616,44 @@ void KWDocument::initEmpty()
     parag->setListStyle(list);
     styleManager->add(parag);
 
+    applyDefaultFontToBlankDocument();
     setMimeTypeAfterLoading("application/vnd.oasis.opendocument.text");
     KoDocument::initEmpty();
     setOutputMimeType("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     clearUndoHistory();
+}
+
+void KWDocument::applyDefaultFontToBlankDocument()
+{
+    const QString fontFamily = KoGlobal::preferredDocumentFontFamily();
+    auto *styles = resourceManager()->resource(KoText::StyleManager).value<KoStyleManager *>();
+    if (fontFamily.isEmpty() || !styles) {
+        return;
+    }
+
+    styles->defaultParagraphStyle()->setFontFamily(fontFamily);
+    styles->defaultCharacterStyle()->setFontFamily(fontFamily);
+    for (KoParagraphStyle *style : styles->paragraphStyles()) {
+        style->setFontFamily(fontFamily);
+    }
+    if (KWTextFrameSet *text = mainFrameSet()) {
+        QTextDocument *document = text->document();
+        QFont documentFont = document->defaultFont();
+        documentFont.setFamily(fontFamily);
+        document->setDefaultFont(documentFont);
+        QTextCursor cursor(document);
+        QTextCharFormat font;
+        font.setProperty(QTextFormat::FontFamily, fontFamily);
+        font.setFontFamilies({fontFamily});
+        cursor.mergeBlockCharFormat(font);
+        if (KoTextEditor *editor = KoTextDocument(document).textEditor()) {
+            QTextCharFormat format = editor->charFormat();
+            format.merge(font);
+            editor->setCharFormat(format);
+        }
+    }
+    clearUndoHistory();
+    setModified(false);
 }
 
 void KWDocument::clear()

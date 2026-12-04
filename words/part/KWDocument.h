@@ -191,6 +191,7 @@ public:
 
     // reimplemented slot from KoDocument
     void initEmpty() override;
+    void applyDefaultFontToBlankDocument();
 
     bool layoutFinishedAtleastOnce() const
     {

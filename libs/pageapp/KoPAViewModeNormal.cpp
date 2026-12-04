@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QPainterPathStroker>
 #include <QWidget>
 
 #include "KoPACanvasBase.h"
@@ -18,14 +19,63 @@
 #include "KoPAViewBase.h"
 #include "commands/KoPAChangePageLayoutCommand.h"
 #include <KoGridData.h>
-#include <KoInteractionTool.h>
 #include <KoGuidesData.h>
-#include <KoShapeManager.h>
+#include <KoInteractionTool.h>
 #include <KoSelection.h>
-#include <KoToolManager.h>
-#include <KoToolRegistry.h>
+#include <KoShapeManager.h>
 #include <KoShapePaintingContext.h>
+#include <KoTextEditor.h>
+#include <KoToolBase.h>
+#include <KoToolManager.h>
 #include <KoToolProxy.h>
+#include <KoToolRegistry.h>
+#include <KoViewConverter.h>
+
+#include <algorithm>
+
+namespace
+{
+KoShape *stageTextShapeBorderAt(KoPACanvasBase *canvas, const QPointF &point)
+{
+    auto *manager = canvas->shapeManager();
+    const auto *converter = canvas->viewConverter();
+    const QPointF viewPoint = converter->documentToView(point);
+    const auto onBorder = [&](KoShape *shape) {
+        if (!shape->isSelectable() || !shape->isEditable()
+            || (shape->shapeId() != QLatin1String("TextShapeID") && shape->shapeId() != QLatin1String("KPrPlaceholderShapeId"))) {
+            return false;
+        }
+        const QRectF rect(QPointF(), shape->size());
+        const QTransform transform = shape->absoluteTransformation(nullptr);
+        QPolygonF corners;
+        for (const QPointF &corner : {rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft()}) {
+            corners << converter->documentToView(transform.map(corner));
+        }
+        QPainterPath border;
+        border.addPolygon(corners);
+        border.closeSubpath();
+        QPainterPathStroker stroker;
+        stroker.setWidth(10);
+        return stroker.createStroke(border).contains(viewPoint);
+    };
+    KoShape *hit = manager->shapeAt(point);
+    if (hit && hit != manager->selection()) {
+        return onBorder(hit) ? hit : nullptr;
+    }
+    const QRectF area = converter->viewToDocument(QRectF(viewPoint - QPointF(5, 5), QSizeF(10, 10)));
+    auto shapes = manager->shapesAt(area);
+    std::sort(shapes.begin(), shapes.end(), KoShape::compareShapeZIndex);
+    const auto found = std::find_if(shapes.crbegin(), shapes.crend(), onBorder);
+    return found == shapes.crend() ? nullptr : *found;
+}
+
+bool canSelectStageTextBorder(KoPACanvasBase *canvas, const KoToolManager *tools)
+{
+    const QString tool = tools->activeToolId();
+    return qApp->applicationName().contains(QLatin1String("stage"), Qt::CaseInsensitive) && canvas->document()->isReadWrite()
+        && (tool == QLatin1String(KoInteractionTool_ID) || tool == QLatin1String("TextToolFactory_ID"));
+}
+}
 
 KoPAViewModeNormal::KoPAViewModeNormal(KoPAViewBase *view, KoPACanvasBase *canvas)
     : KoPAViewMode(view, canvas)
@@ -101,10 +151,32 @@ void KoPAViewModeNormal::tabletEvent(QTabletEvent *event, const QPointF &point)
 
 void KoPAViewModeNormal::mousePressEvent(QMouseEvent *event, const QPointF &point)
 {
+    auto *tools = KoToolManager::instance();
+    if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && canSelectStageTextBorder(m_canvas, tools)) {
+        if (KoShape *shape = stageTextShapeBorderAt(m_canvas, point)) {
+            auto *manager = m_canvas->shapeManager();
+            auto *selection = manager->selection();
+            tools->switchToolRequested(KoInteractionTool_ID);
+            // The move tool also accepts a press slightly outside the bounds
+            // of an already selected shape.
+            if (manager->shapeAt(point) != shape && !selection->isSelected(shape)) {
+                selection->deselectAll();
+                selection->select(shape);
+            }
+            m_placeholderClick = false;
+            m_mousePressPoint = event->position();
+            m_toolProxy->mousePressEvent(event, point);
+            return;
+        }
+    }
+    if (event->button() == Qt::LeftButton && m_canvas->document()->isReadWrite() && KoTextEditor::editTextShapeAt(m_canvas, point, event->modifiers())) {
+        m_placeholderClick = false;
+        m_toolProxy->mousePressEvent(event, point);
+        return;
+    }
     // Leave a shape editor before forwarding the press, so this same gesture
     // can select and drag another object instead of only changing tools on release.
     if (event->button() == Qt::LeftButton) {
-        KoToolManager *tools = KoToolManager::instance();
         KoToolFactoryBase *factory = KoToolRegistry::instance()->value(tools->activeToolId());
         if (factory && factory->toolType().split(QLatin1Char(',')).contains(KoToolFactoryBase::dynamicToolType())) {
             KoShape *shape = m_canvas->shapeManager()->shapeAt(point);
@@ -141,6 +213,13 @@ void KoPAViewModeNormal::mousePressEvent(QMouseEvent *event, const QPointF &poin
 
 void KoPAViewModeNormal::mouseDoubleClickEvent(QMouseEvent *event, const QPointF &point)
 {
+    if (event->button() == Qt::LeftButton && m_canvas->document()->isReadWrite()) {
+        if (event->modifiers() == Qt::NoModifier && canSelectStageTextBorder(m_canvas, KoToolManager::instance()) && stageTextShapeBorderAt(m_canvas, point)) {
+            event->accept();
+            return;
+        }
+        KoTextEditor::editTextShapeAt(m_canvas, point, event->modifiers());
+    }
     m_toolProxy->mouseDoubleClickEvent(event, point);
 }
 
@@ -149,6 +228,19 @@ void KoPAViewModeNormal::mouseMoveEvent(QMouseEvent *event, const QPointF &point
     if ((event->position() - m_mousePressPoint).manhattanLength() >= QApplication::startDragDistance())
         m_placeholderClick = false;
     m_toolProxy->mouseMoveEvent(event, point);
+    auto *tools = KoToolManager::instance();
+    if (event->buttons() == Qt::NoButton && event->modifiers() == Qt::NoModifier && canSelectStageTextBorder(m_canvas, tools)) {
+        auto *tool = tools->toolById(m_canvas, tools->activeToolId());
+        KoShape *border = stageTextShapeBorderAt(m_canvas, point);
+        const QCursor toolCursor = tool ? tool->cursor() : QCursor(Qt::ArrowCursor);
+        const bool hasHandleCursor =
+            tools->activeToolId() == QLatin1String(KoInteractionTool_ID) && toolCursor.shape() != Qt::ArrowCursor && toolCursor.shape() != Qt::IBeamCursor;
+        if (border && !hasHandleCursor && border->allowedInteraction(KoShape::MoveAllowed, false)) {
+            m_canvas->setCursor(Qt::SizeAllCursor);
+        } else {
+            m_canvas->setCursor(toolCursor);
+        }
+    }
 }
 
 void KoPAViewModeNormal::mouseReleaseEvent(QMouseEvent *event, const QPointF &point)
@@ -172,11 +264,17 @@ void KoPAViewModeNormal::mouseReleaseEvent(QMouseEvent *event, const QPointF &po
 
 void KoPAViewModeNormal::shortcutOverrideEvent(QKeyEvent *event)
 {
+    if (m_canvas->document()->isReadWrite() && KoTextEditor::handleTextShapeKey(m_canvas, event)) {
+        return;
+    }
     m_toolProxy->shortcutOverrideEvent(event);
 }
 
 void KoPAViewModeNormal::keyPressEvent(QKeyEvent *event)
 {
+    if (m_canvas->document()->isReadWrite() && KoTextEditor::handleTextShapeKey(m_canvas, event)) {
+        return;
+    }
     m_toolProxy->keyPressEvent(event);
 
     if (!event->isAccepted()) {

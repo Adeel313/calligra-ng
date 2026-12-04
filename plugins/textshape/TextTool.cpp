@@ -1273,6 +1273,18 @@ void TextTool::paint(QPainter &painter, const KoViewConverter &converter)
 
     if (!m_textShapeData)
         return;
+
+    if (showsTextBoxOutline()) {
+        painter.save();
+        painter.setWorldTransform(m_textShape->absoluteTransformation(&converter) * painter.worldTransform());
+        KoShape::applyConversion(painter, converter);
+        painter.setBrush(Qt::NoBrush);
+        QPen outline(QColor(0x62, 0x62, 0x62), 1.0, Qt::DotLine);
+        outline.setCosmetic(true);
+        painter.setPen(outline);
+        painter.drawRect(QRectF(QPointF(), m_textShape->size()));
+        painter.restore();
+    }
     if (m_textShapeData->isDirty())
         return;
 
@@ -1474,9 +1486,11 @@ void TextTool::updateSelectedShape(const QPointF &point, bool noDocumentChange)
 
                     m_textEditor.data()->setPosition(m_textEditor.data()->position());
                 }
+                repaintTextBoxOutline();
                 m_textShape = textShape;
 
                 setShapeData(static_cast<KoTextShapeData *>(m_textShape->userData()));
+                repaintTextBoxOutline();
 
                 // This is how we inform the rulers of the active range
                 // For now we will not consider table cells, but just give the shape dimensions
@@ -2952,6 +2966,7 @@ void TextTool::activate(ToolActivation toolActivation, const QSet<KoShape *> &sh
     useCursor(Qt::IBeamCursor);
 
     updateStyleManager();
+    repaintTextBoxOutline();
     repaintSelection();
     updateSelectionHandler();
     updateActions();
@@ -2972,6 +2987,7 @@ void TextTool::deactivate()
     // Repaint the old caret without scrolling to it as the tool is left.
     m_delayedEnsureVisible = false;
     repaintCaret();
+    repaintTextBoxOutline();
     m_textShape = nullptr;
 
     // This is how we inform the rulers of the active range
@@ -2992,6 +3008,21 @@ void TextTool::repaintDecorations()
 {
     if (m_textShapeData)
         repaintSelection();
+}
+
+bool TextTool::showsTextBoxOutline() const
+{
+    return m_textShape && !dynamic_cast<AnnotationTextShape *>(m_textShape) && qApp->applicationName().contains(QLatin1String("stage"), Qt::CaseInsensitive);
+}
+
+void TextTool::repaintTextBoxOutline() const
+{
+    if (!showsTextBoxOutline()) {
+        return;
+    }
+    const QPointF margin = canvas()->viewConverter()->viewToDocument(QPointF(2, 2));
+    const QRectF bounds = m_textShape->absoluteTransformation(nullptr).mapRect(QRectF(QPointF(), m_textShape->size()));
+    canvas()->updateCanvas(bounds.adjusted(-margin.x(), -margin.y(), margin.x(), margin.y()));
 }
 
 void TextTool::repaintCaret()

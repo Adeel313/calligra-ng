@@ -112,6 +112,13 @@ ki18n_wrap_ui( kowidgets_LIB_SRCS
 
 
 add_library(kowidgets SHARED ${kowidgets_LIB_SRCS})
+set(fluentRibbonDirectory "${CMAKE_CURRENT_SOURCE_DIR}/../main/icons/ribbon/fluent")
+file(GLOB fluentRibbonIcons CONFIGURE_DEPENDS "${fluentRibbonDirectory}/*.svg")
+qt_add_resources(kowidgets fluent_ribbon
+    PREFIX "/calligra/icons/ribbon/fluent"
+    BASE "${fluentRibbonDirectory}"
+    FILES ${fluentRibbonIcons} "${fluentRibbonDirectory}/LICENSE"
+)
 generate_export_header(kowidgets BASE_NAME kowidgets)
 
 target_link_libraries(kowidgets

@@ -31,6 +31,7 @@ public:
 
     void setDocument(KWDocument *document);
     KWDocument *document() const;
+    void openTemplate(const QUrl &url) override;
 
     /// reimplemented from super
     QList<KoPart::CustomDocumentWidgetItem> createCustomDocumentWidgets(QWidget *parent) override;

@@ -86,6 +86,7 @@ public:
 
 public Q_SLOTS:
     void initEmpty() override;
+    void applyDefaultFontToBlankWorksheet();
 
 Q_SIGNALS:
     /**

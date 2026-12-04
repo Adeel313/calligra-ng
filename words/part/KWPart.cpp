@@ -16,6 +16,7 @@
 
 #include <KoCanvasBase.h>
 #include <KoComponentData.h>
+#include <KoGlobal.h>
 #include <KoInteractionTool.h>
 #include <KoSelection.h>
 #include <KoShapeManager.h>
@@ -46,6 +47,21 @@ void KWPart::setDocument(KWDocument *document)
 {
     KoPart::setDocument(document);
     m_document = document;
+}
+
+void KWPart::openTemplate(const QUrl &url)
+{
+#ifdef Q_OS_WIN
+    const QString path = url.toLocalFile();
+    if (KoGlobal::isInstalledTemplate(path, QStringLiteral("calligrawords/templates/Normal/.source/A4.odt"))
+        || KoGlobal::isInstalledTemplate(path, QStringLiteral("calligrawords/templates/Normal/.source/ProfessionalLetter.odt"))) {
+        openTemplateWithSetup(url, [this] {
+            m_document->applyDefaultFontToBlankDocument();
+        });
+        return;
+    }
+#endif
+    KoPart::openTemplate(url);
 }
 
 KWDocument *KWPart::document() const

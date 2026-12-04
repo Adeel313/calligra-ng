@@ -38,6 +38,10 @@ public:
         return self()->_defaultFont();
     }
 
+    /// Preferred font family for a new Windows document, or empty to keep the existing default.
+    static QString preferredDocumentFontFamily();
+    static bool isInstalledTemplate(const QString &fileName, const QString &relativePath);
+
     /**
      * @return the global KConfig object around calligrarc.
      * calligrarc is used for Calligra-wide settings, from totally unrelated classes,

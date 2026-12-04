@@ -235,8 +235,16 @@ void KoPart::openExistingFile(const QUrl &url)
 
 void KoPart::openTemplate(const QUrl &url)
 {
+    openTemplateWithSetup(url, {});
+}
+
+void KoPart::openTemplateWithSetup(const QUrl &url, const std::function<void()> &setup)
+{
     QApplication::setOverrideCursor(Qt::BusyCursor);
     bool ok = d->document->loadNativeFormat(url.toLocalFile());
+    if (ok && setup) {
+        setup();
+    }
     d->document->setModified(false);
     d->document->undoStack()->clear();
 

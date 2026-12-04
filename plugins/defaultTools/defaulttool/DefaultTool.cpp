@@ -26,6 +26,7 @@
 #include <KoFillConfigWidget.h>
 #include <KoGuidesData.h>
 #include <KoPointerEvent.h>
+#include <KoRibbonIcons.h>
 #include <KoSelection.h>
 #include <KoShadowConfigWidget.h>
 #include <KoShapeContainer.h>
@@ -53,8 +54,12 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QKeyEvent>
+#include <QMenu>
 #include <QPainterPath>
 #include <QStandardPaths>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <QWidgetAction>
 
 #include <algorithm>
 #include <iterator>
@@ -1188,10 +1193,11 @@ void DefaultTool::selectionReorder(KoShapeReorderCommand::MoveShapeType order)
 QList<QPointer<QWidget>> DefaultTool::createOptionWidgets()
 {
     QList<QPointer<QWidget>> widgets;
+    const bool stage = qApp->applicationName().contains(QLatin1String("stage"), Qt::CaseInsensitive);
+    const bool words = qApp->applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive);
 
-    // Calligra Words has no shape style presets, so the "Shape Styles" widget
-    // is always empty there; leave it out instead of showing an empty group.
-    if (!qApp->applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+    // Stage supplies its own preset gallery, and Words has no presets.
+    if (!words && !stage) {
         auto shapeProperty = new KoShapePropertyWidget;
         shapeProperty->setCanvas(canvas());
         shapeProperty->setWindowTitle(i18n("Shape Styles"));
@@ -1203,11 +1209,8 @@ QList<QPointer<QWidget>> DefaultTool::createOptionWidgets()
     defaultArrange->setWindowTitle(i18n("Arrange"));
     defaultArrange->setProperty("ribbonGroupOrder", 30);
     widgets.append(defaultArrange);
-    // The Words Draw tab shows the drawing and shape-formatting groups only;
-    // the X/Y position and width/height fields are not needed there, and the
-    // Stage Format tab is built from its own compact galleries without them.
-    if (!qApp->applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)
-        && !qApp->applicationName().contains(QLatin1String("stage"), Qt::CaseInsensitive)) {
+    // Stage has dedicated ribbon size fields.
+    if (!words && !stage) {
         DefaultToolWidget *defaultTool = new DefaultToolWidget(this);
         defaultTool->setWindowTitle(i18n("Geometry"));
         defaultTool->setProperty("ribbonGroupOrder", 40);
@@ -1217,19 +1220,46 @@ QList<QPointer<QWidget>> DefaultTool::createOptionWidgets()
     strokeWidget->setWindowTitle(i18n("Line"));
     strokeWidget->setProperty("ribbonGroupOrder", 50);
     strokeWidget->setCanvas(canvas());
-    widgets.append(strokeWidget);
 
     KoFillConfigWidget *fillWidget = new KoFillConfigWidget(nullptr);
     fillWidget->setWindowTitle(i18n("Fill"));
     fillWidget->setProperty("ribbonGroupOrder", 60);
     fillWidget->setCanvas(canvas());
-    widgets.append(fillWidget);
 
     KoShadowConfigWidget *shadowWidget = new KoShadowConfigWidget(nullptr);
     shadowWidget->setWindowTitle(i18n("Shadow"));
     shadowWidget->setProperty("ribbonGroupOrder", 70);
     shadowWidget->setCanvas(canvas());
-    if (qApp->applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+    if (stage) {
+        auto *appearance = new QWidget;
+        appearance->setWindowTitle(i18n("Appearance"));
+        appearance->setProperty("ribbonGroupOrder", 15);
+        auto *layout = new QVBoxLayout(appearance);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(2);
+        const auto addControl = [&](QWidget *controls, const QString &label, const QString &icon) {
+            auto *button = new QToolButton(appearance);
+            button->setText(label);
+            button->setAccessibleName(label);
+            button->setIcon(KoRibbonIcons::forCommand(icon));
+            button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            button->setAutoRaise(true);
+            auto *menu = new QMenu(button);
+            auto *action = new QWidgetAction(menu);
+            action->setDefaultWidget(controls);
+            menu->addAction(action);
+            button->setMenu(menu);
+            button->setPopupMode(QToolButton::InstantPopup);
+            layout->addWidget(button);
+        };
+        addControl(fillWidget, i18n("Shape Fill"), QStringLiteral("format_color_fill"));
+        addControl(strokeWidget, i18n("Shape Outline"), QStringLiteral("draw"));
+        addControl(shadowWidget, i18n("Shape Effects"), QStringLiteral("style"));
+        layout->addStretch();
+        widgets.append(appearance);
+        return widgets;
+    }
+    if (words) {
         fillWidget->setWindowTitle(i18n("Shape Fill"));
         fillWidget->setProperty("ribbonGroupOrder", 20);
         strokeWidget->setWindowTitle(i18n("Shape Outline"));
@@ -1238,6 +1268,8 @@ QList<QPointer<QWidget>> DefaultTool::createOptionWidgets()
         shadowWidget->setProperty("ribbonGroupOrder", 40);
         defaultArrange->setProperty("ribbonGroupOrder", 50);
     }
+    widgets.append(strokeWidget);
+    widgets.append(fillWidget);
     widgets.append(shadowWidget);
 
     return widgets;

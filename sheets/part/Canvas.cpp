@@ -48,8 +48,11 @@
 // Calligra
 #include <KoCanvasController.h>
 #include <KoChartInterface.h>
+#include <KoInteractionTool.h>
+#include <KoSelection.h>
 #include <KoShapeContainer.h>
 #include <KoShapeManager.h>
+#include <KoTextEditor.h>
 #include <KoToolManager.h>
 #include <KoToolProxy.h>
 #include <KoZoomHandler.h>
@@ -342,6 +345,15 @@ void Canvas::mousePressEvent(QMouseEvent *event)
 
     // flake
     if (d->toolProxy) {
+        if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && doc()->isReadWrite()) {
+            auto *tools = KoToolManager::instance();
+            if (!KoTextEditor::editTextShapeAt(this, documentPosition, event->modifiers()) && tools->activeCanvasController() == canvasController()
+                && tools->activeToolId() == QLatin1String("TextToolFactory_ID")) {
+                KoShape *hit = shapeManager()->shapeAt(documentPosition);
+                const bool hitShape = hit && hit != shapeManager()->selection();
+                tools->switchToolRequested(hitShape ? QStringLiteral(KoInteractionTool_ID) : QStringLiteral("KSpreadCellToolId"));
+            }
+        }
         d->toolProxy->mousePressEvent(event, documentPosition);
 
         if (!event->isAccepted() && event->button() == Qt::RightButton) {
@@ -473,6 +485,9 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent *event)
 
     // flake
     if (d->toolProxy) {
+        if (event->button() == Qt::LeftButton && doc()->isReadWrite()) {
+            KoTextEditor::editTextShapeAt(this, documentPosition, event->modifiers());
+        }
         // If the celltool is not active and the double click is on something that is not a flake element, we need
         // to reactivate the cell tool. Normally flake would handle this, but the main app is not a shape, so we have to.
         // TODO: figure out a way to make the flake's functionality work. It'd likely require turning the main app
@@ -550,6 +565,9 @@ void Canvas::finishChartSourceHighlight()
 
 bool Canvas::event(QEvent *e)
 {
+    if (e->type() == QEvent::ShortcutOverride && doc()->isReadWrite() && KoTextEditor::handleTextShapeKey(this, static_cast<QKeyEvent *>(e))) {
+        return true;
+    }
     if (toolProxy()) {
         toolProxy()->processEvent(e);
     }

@@ -14,6 +14,7 @@
 #include "KPrShapeManagerDisplayMasterStrategy.h"
 #include <KoCanvasBase.h>
 #include <KoComponentData.h>
+#include <KoGlobal.h>
 #include <KoPACanvasItem.h>
 #include <KoPAPageBase.h>
 #include <KoShapeManager.h>
@@ -37,6 +38,22 @@ void KPrPart::setDocument(KPrDocument *document)
 {
     KoPart::setDocument(document);
     m_document = document;
+}
+
+void KPrPart::openTemplate(const QUrl &url)
+{
+#ifdef Q_OS_WIN
+    const QString path = url.toLocalFile();
+    for (const QString &name : {QStringLiteral("emptyLandscape.otp"), QStringLiteral("emptyLandscapeWide.otp")}) {
+        if (KoGlobal::isInstalledTemplate(path, QStringLiteral("calligrastage/templates/Screen/.source/") + name)) {
+            openTemplateWithSetup(url, [this] {
+                m_document->applyDefaultFontToBlankPresentation();
+            });
+            return;
+        }
+    }
+#endif
+    KoPart::openTemplate(url);
 }
 
 KoView *KPrPart::createViewInstance(KoDocument *document, QWidget *parent)

@@ -23,6 +23,8 @@
 
 #include <KoCanvasBase.h>
 #include <KoColorBackground.h>
+#include <KoCreateShapesTool.h>
+#include <KoDocument.h>
 #include <KoFlake.h>
 #include <KoPACanvasBase.h>
 #include <KoPAPageBase.h>
@@ -32,12 +34,12 @@
 #include <KoSelection.h>
 #include <KoShape.h>
 #include <KoShapeBackground.h>
-#include <KoCreateShapesTool.h>
 #include <KoShapeController.h>
+#include <KoShapeLayer.h>
 #include <KoShapeManager.h>
-#include <KoToolManager.h>
 #include <KoShapeRegistry.h>
 #include <KoShapeStroke.h>
+#include <KoToolManager.h>
 #include <KoUnit.h>
 #include <KoUnitDoubleSpinBox.h>
 #include <commands/KoShapeBackgroundCommand.h>
@@ -46,6 +48,8 @@
 
 #include "KPrView.h"
 
+#include <algorithm>
+
 namespace
 {
 struct PresetShape {
@@ -53,7 +57,7 @@ struct PresetShape {
     const char *name;
 };
 
-// The shapes of the Insert Shapes gallery, in PowerPoint's order.
+// Common presets for quick insertion.
 const PresetShape presetShapes[] = {
     {"rect", QT_TRANSLATE_NOOP("KPrFormatTab", "Rectangle")},
     {"roundRect", QT_TRANSLATE_NOOP("KPrFormatTab", "Rounded Rectangle")},
@@ -66,7 +70,6 @@ const PresetShape presetShapes[] = {
     {"diamond", QT_TRANSLATE_NOOP("KPrFormatTab", "Diamond")},
     {"pentagon", QT_TRANSLATE_NOOP("KPrFormatTab", "Pentagon")},
     {"plus", QT_TRANSLATE_NOOP("KPrFormatTab", "Plus")},
-    {"flowChartProcess", QT_TRANSLATE_NOOP("KPrFormatTab", "Flowchart")},
 };
 
 struct ShapeStyle {
@@ -102,7 +105,7 @@ QPixmap presetPixmap(const QString &preset, const QSize &size)
     }
     const QPainterPath outline = shape->outline();
     const QRectF bounds = outline.boundingRect();
-    if (bounds.isEmpty()) {
+    if (outline.isEmpty() || qMax(bounds.width(), bounds.height()) <= 0) {
         return pixmap;
     }
     QPainter painter(&pixmap);
@@ -152,7 +155,7 @@ QPixmap sizeIconPixmap(bool vertical)
     return pixmap;
 }
 
-QPixmap stylePixmap(const ShapeStyle &style, const QSize &size)
+QPixmap stylePixmap(const ShapeStyle &style, const QSize &size, bool line)
 {
     QPixmap pixmap(size);
     pixmap.fill(Qt::transparent);
@@ -162,6 +165,11 @@ QPixmap stylePixmap(const ShapeStyle &style, const QSize &size)
     QPen pen(style.stroke);
     pen.setWidthF(1.2);
     painter.setPen(pen);
+    if (line) {
+        painter.setPen(QPen(style.stroke, 2));
+        painter.drawLine(box.bottomLeft() + QPointF(5, -4), box.topRight() + QPointF(-5, 4));
+        return pixmap;
+    }
     painter.setBrush(style.filled ? QBrush(style.fill) : QBrush(Qt::NoBrush));
     painter.drawRoundedRect(box, 2, 2);
     QFont font = painter.font();
@@ -189,9 +197,18 @@ KPrFormatTab::KPrFormatTab(KPrView *view, QWidget *page)
         layout->setSpacing(0);
         layout->setAlignment(Qt::AlignLeft);
     }
-    layout->insertWidget(0, createShapeStylesGroup());
-    layout->insertWidget(0, createInsertShapesGroup());
-    layout->addWidget(createSizeGroup());
+    for (QWidget *group : {createInsertShapesGroup(), createShapeStylesGroup(), createObjectToolsGroup(), createSizeGroup()}) {
+        const int order = group->property("ribbonGroupOrder").toInt();
+        int position = 0;
+        while (position < layout->count()) {
+            QWidget *existing = layout->itemAt(position)->widget();
+            if (!existing || !existing->property("ribbonGroupOrder").isValid() || existing->property("ribbonGroupOrder").toInt() > order) {
+                break;
+            }
+            ++position;
+        }
+        layout->insertWidget(position, group);
+    }
     layout->setSpacing(0);
     layout->setContentsMargins(0, 0, 0, 0);
 
@@ -207,6 +224,7 @@ KPrFormatTab::KPrFormatTab(KPrView *view, QWidget *page)
 QWidget *KPrFormatTab::createInsertShapesGroup()
 {
     auto *group = new QWidget(m_page);
+    group->setObjectName(QStringLiteral("stageShapeGallery"));
     group->setProperty("ribbonRoutedGroup", true);
     group->setProperty("ribbonGroupOrder", 5);
     auto *vertical = new QVBoxLayout(group);
@@ -219,16 +237,27 @@ QWidget *KPrFormatTab::createInsertShapesGroup()
     gridLayout->setContentsMargins(0, 0, 0, 0);
     gridLayout->setSpacing(1);
     int index = 0;
+    if (QAction *textBox = m_view->actionCollection()->action(QStringLiteral("stage_insert_textbox"))) {
+        auto *button = new QToolButton(grid);
+        button->setDefaultAction(textBox);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setAutoRaise(true);
+        button->setIconSize(QSize(20, 20));
+        button->setFixedSize(27, 25);
+        button->setAccessibleName(i18n("Text Box"));
+        gridLayout->addWidget(button, 0, index++);
+    }
     for (const PresetShape &shape : presetShapes) {
         auto *button = new QToolButton(grid);
         button->setAutoRaise(true);
-        button->setIcon(QIcon(presetPixmap(QString::fromLatin1(shape.preset), QSize(30, 30))));
-        button->setIconSize(QSize(30, 30));
-        button->setFixedSize(36, 36);
+        button->setIcon(QIcon(presetPixmap(QString::fromLatin1(shape.preset), QSize(20, 20))));
+        button->setIconSize(QSize(20, 20));
+        button->setFixedSize(27, 25);
         button->setToolTip(QCoreApplication::translate("KPrFormatTab", shape.name));
+        button->setAccessibleName(button->toolTip());
         const QString preset = QString::fromLatin1(shape.preset);
         connect(button, &QToolButton::clicked, this, [this, preset] { insertShape(preset); });
-        gridLayout->addWidget(button, index / 6, index % 6);
+        gridLayout->addWidget(button, index / 4, index % 4);
         ++index;
     }
     row->addWidget(grid, 0, Qt::AlignTop);
@@ -244,7 +273,7 @@ QWidget *KPrFormatTab::createInsertShapesGroup()
         }
         more->setToolTip(i18n("More shapes"));
         more->setIconSize(QSize(26, 26));
-        more->setFixedSize(36, 73);
+        more->setFixedSize(32, 77);
         row->addWidget(more, 0, Qt::AlignTop);
     }
     vertical->addLayout(row);
@@ -260,27 +289,42 @@ QWidget *KPrFormatTab::createInsertShapesGroup()
 QWidget *KPrFormatTab::createShapeStylesGroup()
 {
     auto *group = new QWidget(m_page);
+    group->setObjectName(QStringLiteral("stageShapeStyleGallery"));
     group->setProperty("ribbonRoutedGroup", true);
     group->setProperty("ribbonGroupOrder", 10);
     auto *vertical = new QVBoxLayout(group);
     vertical->setContentsMargins(3, 0, 3, 0);
     vertical->setSpacing(0);
-    auto *row = new QHBoxLayout;
-    row->setSpacing(4);
+    auto *grid = new QGridLayout;
+    grid->setSpacing(3);
+    int index = 0;
     for (const ShapeStyle &style : shapeStyles) {
         auto *button = new QToolButton(group);
         button->setAutoRaise(true);
-        button->setIcon(QIcon(stylePixmap(style, QSize(44, 48))));
-        button->setIconSize(QSize(44, 48));
-        button->setFixedSize(50, 73);
+        button->setIconSize(QSize(41, 29));
+        button->setFixedSize(46, 35);
         button->setToolTip(QCoreApplication::translate("KPrFormatTab", style.name));
+        button->setAccessibleName(button->toolTip());
         const QColor fill = style.fill;
         const QColor stroke = style.stroke;
         const bool filled = style.filled;
         connect(button, &QToolButton::clicked, this, [this, fill, stroke, filled] { applyStyle(fill, stroke, filled); });
-        row->addWidget(button);
+        const auto updatePreview = [this, button, style] {
+            const auto shapes = m_view->kopaCanvas()->shapeManager()->selection()->selectedShapes(KoFlake::TopLevelSelection);
+            const bool isLine = !shapes.isEmpty() && std::all_of(shapes.cbegin(), shapes.cend(), [](KoShape *shape) {
+                const QPainterPath outline = shape->outline();
+                const QRectF bounds = outline.boundingRect();
+                return bounds.width() < 0.01 || bounds.height() < 0.01 || (outline.elementCount() == 2 && outline.elementAt(1).isLineTo());
+            });
+            button->setIcon(QIcon(stylePixmap(style, button->iconSize(), isLine)));
+            button->setEnabled(!shapes.isEmpty() && m_view->koDocument()->isReadWrite());
+        };
+        connect(m_view->kopaCanvas()->shapeManager()->selection(), &KoSelection::selectionChanged, button, updatePreview);
+        updatePreview();
+        grid->addWidget(button, index / 3, index % 3);
+        ++index;
     }
-    vertical->addLayout(row);
+    vertical->addLayout(grid);
     vertical->addStretch();
     auto *caption = new QLabel(i18n("Shape Styles"), group);
     caption->setProperty("ribbonGroupTitle", true);
@@ -292,6 +336,79 @@ QWidget *KPrFormatTab::createShapeStylesGroup()
 
 // Height and width of the selection, like the Size group of the PowerPoint
 // Format tab. The fields resize the selection around its top left corner.
+QWidget *KPrFormatTab::createObjectToolsGroup()
+{
+    auto *group = new QWidget(m_page);
+    group->setObjectName(QStringLiteral("stageObjectTools"));
+    group->setProperty("ribbonRoutedGroup", true);
+    group->setProperty("ribbonGroupOrder", 35);
+    auto *layout = new QVBoxLayout(group);
+    layout->setContentsMargins(4, 0, 4, 0);
+    layout->setSpacing(2);
+    const auto addMenu = [group, layout](const QString &text, const QString &icon) {
+        auto *button = new QToolButton(group);
+        button->setText(text);
+        button->setAccessibleName(text);
+        button->setIcon(QIcon::fromTheme(icon));
+        auto *menu = new QMenu(button);
+        button->setMenu(menu);
+        button->setPopupMode(QToolButton::InstantPopup);
+        KoRibbonLayout::configureButton(button, Qt::ToolButtonTextBesideIcon);
+        layout->addWidget(button);
+        return menu;
+    };
+    auto *objects = addMenu(i18n("Select Object"), QStringLiteral("edit-select"));
+    connect(objects, &QMenu::aboutToShow, group, [this, objects, group] {
+        objects->clear();
+        auto *manager = m_view->kopaCanvas()->shapeManager();
+        int objectNumber = 0;
+        for (KoShape *shape : manager->shapes()) {
+            if (!shape->isVisible(true) || !shape->isSelectable() || dynamic_cast<KoShapeLayer *>(shape)
+                || (shape->parent() && !dynamic_cast<KoShapeLayer *>(shape->parent()))) {
+                continue;
+            }
+            ++objectNumber;
+            QAction *action = objects->addAction(shape->name().isEmpty() ? i18n("Object %1", objectNumber) : shape->name());
+            action->setCheckable(true);
+            action->setChecked(manager->selection()->isSelected(shape));
+            connect(action, &QAction::triggered, group, [this, manager, shape] {
+                if (manager->shapes().contains(shape)) {
+                    KoToolManager::instance()->switchToolRequested(QStringLiteral("InteractionTool"));
+                    manager->selection()->deselectAll();
+                    manager->selection()->select(shape);
+                    m_view->kopaCanvas()->canvasWidget()->setFocus(Qt::OtherFocusReason);
+                }
+            });
+        }
+        if (objects->isEmpty()) {
+            objects->addAction(i18n("No selectable objects"))->setEnabled(false);
+        }
+    });
+    auto *rotate = addMenu(i18n("Rotate"), QStringLiteral("object-rotate-right"));
+    rotate->addAction(i18n("Rotate Left 90°"), this, [this] {
+        rotateSelection(-90);
+    });
+    rotate->addAction(i18n("Rotate Right 90°"), this, [this] {
+        rotateSelection(90);
+    });
+    connect(rotate, &QMenu::aboutToShow, group, [this, rotate] {
+        const auto shapes = m_view->kopaCanvas()->shapeManager()->selection()->selectedShapes(KoFlake::TopLevelSelection);
+        const bool enabled = m_view->koDocument()->isReadWrite() && !shapes.isEmpty() && std::all_of(shapes.cbegin(), shapes.cend(), [](KoShape *shape) {
+                                 return shape->allowedInteraction(KoShape::RotationAllowed, false);
+                             });
+        for (QAction *action : rotate->actions()) {
+            action->setEnabled(enabled);
+        }
+    });
+    layout->addStretch();
+    auto *caption = new QLabel(i18n("Object Tools"), group);
+    caption->setProperty("ribbonGroupTitle", true);
+    caption->setAlignment(Qt::AlignCenter);
+    caption->setMinimumHeight(15);
+    layout->addWidget(caption);
+    return group;
+}
+
 QWidget *KPrFormatTab::createSizeGroup()
 {
     auto *group = new QWidget(m_page);
@@ -309,8 +426,7 @@ QWidget *KPrFormatTab::createSizeGroup()
         box->setDecimals(2);
         box->setMinimum(0.0);
         box->setMaximum(10000.0);
-        box->setFixedWidth(74);
-        box->setFixedHeight(21);
+        box->setMinimumWidth(88);
         box->setEnabled(false);
         if (KoPACanvasBase *canvas = m_view->kopaCanvas()) {
             box->setUnit(canvas->unit());
@@ -320,14 +436,18 @@ QWidget *KPrFormatTab::createSizeGroup()
 
     auto *heightIcon = new QLabel(group);
     heightIcon->setPixmap(sizeIconPixmap(true));
+    heightIcon->setToolTip(i18n("Height"));
     m_heightBox = new KoUnitDoubleSpinBox(group);
+    m_heightBox->setAccessibleName(i18n("Height"));
     configureBox(m_heightBox);
     grid->addWidget(heightIcon, 0, 0);
     grid->addWidget(m_heightBox, 0, 1);
 
     auto *widthIcon = new QLabel(group);
     widthIcon->setPixmap(sizeIconPixmap(false));
+    widthIcon->setToolTip(i18n("Width"));
     m_widthBox = new KoUnitDoubleSpinBox(group);
+    m_widthBox->setAccessibleName(i18n("Width"));
     configureBox(m_widthBox);
     grid->addWidget(widthIcon, 1, 0);
     grid->addWidget(m_widthBox, 1, 1);
@@ -349,9 +469,13 @@ void KPrFormatTab::updateSizeFields()
     }
     KoPACanvasBase *canvas = m_view ? m_view->kopaCanvas() : nullptr;
     KoSelection *selection = canvas ? canvas->shapeManager()->selection() : nullptr;
-    const bool hasSelection = selection && selection->count() > 0;
-    m_heightBox->setEnabled(hasSelection);
-    m_widthBox->setEnabled(hasSelection);
+    const auto shapes = selection ? selection->selectedShapes(KoFlake::TopLevelSelection) : QList<KoShape *>();
+    const bool hasSelection = !shapes.isEmpty();
+    const bool canResize = hasSelection && m_view->koDocument()->isReadWrite() && std::all_of(shapes.cbegin(), shapes.cend(), [](KoShape *shape) {
+                               return shape->allowedInteraction(KoShape::ResizeAllowed, false);
+                           });
+    m_heightBox->setEnabled(canResize);
+    m_widthBox->setEnabled(canResize);
     if (m_updatingSize) {
         return;
     }
@@ -363,7 +487,7 @@ void KPrFormatTab::updateSizeFields()
 
 void KPrFormatTab::applySize()
 {
-    if (m_updatingSize) {
+    if (m_updatingSize || !m_widthBox->isEnabled() || !m_heightBox->isEnabled()) {
         return;
     }
     KoPACanvasBase *canvas = m_view ? m_view->kopaCanvas() : nullptr;
@@ -385,7 +509,30 @@ void KPrFormatTab::applySize()
                  rect.height() > 0.0 ? height / rect.height() : 1.0);
     resize.translate(-rect.left(), -rect.top());
 
-    const QList<KoShape *> shapes = selection->selectedShapes(KoFlake::TopLevelSelection);
+    transformSelection(selection->selectedShapes(KoFlake::TopLevelSelection), resize, kundo2_i18n("Resize"));
+    updateSizeFields();
+}
+
+void KPrFormatTab::rotateSelection(qreal angle)
+{
+    auto *selection = m_view->kopaCanvas()->shapeManager()->selection();
+    const auto shapes = selection->selectedShapes(KoFlake::TopLevelSelection);
+    if (shapes.isEmpty() || !m_view->koDocument()->isReadWrite() || !std::all_of(shapes.cbegin(), shapes.cend(), [](KoShape *shape) {
+            return shape->allowedInteraction(KoShape::RotationAllowed, false);
+        })) {
+        return;
+    }
+    const QPointF center = selection->boundingRect().center();
+    QTransform rotation;
+    rotation.translate(center.x(), center.y());
+    rotation.rotate(angle);
+    rotation.translate(-center.x(), -center.y());
+    transformSelection(shapes, rotation, kundo2_i18n("Rotate"));
+}
+
+void KPrFormatTab::transformSelection(const QList<KoShape *> &shapes, const QTransform &transform, const KUndo2MagicString &label)
+{
+    auto *canvas = m_view->kopaCanvas();
     QVector<QTransform> oldTransforms;
     QVector<QTransform> newTransforms;
     oldTransforms.reserve(shapes.size());
@@ -393,21 +540,20 @@ void KPrFormatTab::applySize()
     for (KoShape *shape : shapes) {
         oldTransforms.append(shape->transformation());
         shape->update();
-        shape->applyAbsoluteTransformation(resize);
+        shape->applyAbsoluteTransformation(transform);
         shape->update();
         newTransforms.append(shape->transformation());
     }
     auto *command = new KoShapeTransformCommand(shapes, oldTransforms, newTransforms);
-    command->setText(kundo2_i18n("Resize"));
+    command->setText(label);
     canvas->addCommand(command);
     canvas->canvasWidget()->update();
-    updateSizeFields();
 }
 
 void KPrFormatTab::insertShape(const QString &preset)
 {
     KoPACanvasBase *canvas = m_view ? m_view->kopaCanvas() : nullptr;
-    if (!canvas) {
+    if (!canvas || !m_view->koDocument()->isReadWrite()) {
         return;
     }
     auto *properties = new KoProperties;
@@ -426,10 +572,10 @@ void KPrFormatTab::insertShape(const QString &preset)
 void KPrFormatTab::applyStyle(const QColor &fill, const QColor &stroke, bool filled)
 {
     KoPACanvasBase *canvas = m_view ? m_view->kopaCanvas() : nullptr;
-    if (!canvas) {
+    if (!canvas || !m_view->koDocument()->isReadWrite()) {
         return;
     }
-    const QList<KoShape *> shapes = canvas->shapeManager()->selection()->selectedShapes();
+    const QList<KoShape *> shapes = canvas->shapeManager()->selection()->selectedShapes(KoFlake::TopLevelSelection);
     if (shapes.isEmpty()) {
         return;
     }

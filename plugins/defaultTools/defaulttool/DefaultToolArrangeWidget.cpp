@@ -36,7 +36,8 @@ DefaultToolArrangeWidget::DefaultToolArrangeWidget(KoInteractionTool *tool, QWid
     group->setDefaultAction(m_tool->action("object_group"));
     ungroup->setDefaultAction(m_tool->action("object_ungroup"));
     const bool sheetsRibbon = qApp->applicationName().contains(QLatin1String("sheets"), Qt::CaseInsensitive);
-    if (sheetsRibbon || qApp->applicationName().contains(QLatin1String("stage"), Qt::CaseInsensitive)) {
+    const bool stageRibbon = qApp->applicationName().contains(QLatin1String("stage"), Qt::CaseInsensitive);
+    if (sheetsRibbon || stageRibbon) {
         SpecialSpacer->hide();
         gridLayout_4->setContentsMargins(2, 0, 2, 0);
         for (QGridLayout *layout : {gridLayout, gridLayout_2, gridLayout_3}) {
@@ -55,7 +56,7 @@ DefaultToolArrangeWidget::DefaultToolArrangeWidget(KoInteractionTool *tool, QWid
             }
         }
     }
-    if (qApp->applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+    if (stageRibbon || qApp->applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
         const auto menuButton = [this](const QString &label, QToolButton *primary, const QList<QToolButton *> &commands) {
             auto *button = new QToolButton(this);
             button->setText(label);
@@ -69,11 +70,15 @@ DefaultToolArrangeWidget::DefaultToolArrangeWidget(KoInteractionTool *tool, QWid
             button->setPopupMode(QToolButton::InstantPopup);
             return button;
         };
-        auto *forward = menuButton(i18n("Bring Forward"), raiseLevel, {raiseLevel, bringToFront});
-        auto *backward = menuButton(i18n("Send Backward"), lowerLevel, {lowerLevel, sendBack});
         auto *align = menuButton(i18n("Align"), leftAlign, {leftAlign, hCenterAlign, rightAlign, topAlign, vCenterAlign, bottomAlign});
         auto *grouping = menuButton(i18n("Group"), group, {group, ungroup});
-        KoRibbonLayout::arrange(this, {}, {forward, backward, align, grouping});
+        if (stageRibbon) {
+            auto *order = menuButton(i18n("Layer Order"), raiseLevel, {raiseLevel, bringToFront, lowerLevel, sendBack});
+            KoRibbonLayout::arrange(this, {}, {order, align, grouping});
+        } else {
+            auto *forward = menuButton(i18n("Bring Forward"), raiseLevel, {raiseLevel, bringToFront});
+            auto *backward = menuButton(i18n("Send Backward"), lowerLevel, {lowerLevel, sendBack});
+            KoRibbonLayout::arrange(this, {}, {forward, backward, align, grouping});
+        }
     }
-
 }

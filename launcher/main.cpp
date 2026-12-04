@@ -17,6 +17,8 @@
 #include <KLocalizedString>
 
 #ifdef Q_OS_WINDOWS
+#include <QFileIconProvider>
+#include <QFileInfo>
 #include <QFont>
 #include <Windows.h>
 #endif
@@ -58,7 +60,14 @@ int main(int argc, char *argv[])
     aboutData.setDesktopFileName("org.kde.calligra");
     KCrash::initialize();
     KAboutData::setApplicationData(aboutData);
-    QGuiApplication::setWindowIcon(QIcon::fromTheme(u"org.kde.calligra.words"_s));
+    QIcon icon = QIcon::fromTheme(u"org.kde.calligra.words"_s);
+#ifdef Q_OS_WINDOWS
+    const QIcon executableIcon = QFileIconProvider().icon(QFileInfo(QCoreApplication::applicationFilePath()));
+    if (!executableIcon.isNull()) {
+        icon = executableIcon;
+    }
+#endif
+    QGuiApplication::setWindowIcon(icon);
 
     QQmlApplicationEngine engine;
 

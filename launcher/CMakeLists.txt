@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 add_executable(calligralauncher main.cpp helper.cpp helper.h)
+calligra_add_windows_icon(calligralauncher)
 
 qt_add_qml_module(calligralauncher
     URI org.kde.calligra

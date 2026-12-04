@@ -27,7 +27,10 @@
 
 #include <KoChartInterface.h>
 #include <KoComponentData.h>
+#include <KoGlobal.h>
+#include <KoParagraphStyle.h>
 #include <KoShapeRegistry.h>
+#include <KoStyleManager.h>
 #include <KoUnit.h>
 #include <KoZoomHandler.h>
 
@@ -35,6 +38,7 @@
 #include "core/PrintSettings.h"
 #include "core/Sheet.h"
 #include "core/SheetPrint.h"
+#include "core/Style.h"
 #include "core/StyleManager.h"
 #include "engine/FunctionModuleRegistry.h"
 #include "engine/SheetsDebug.h"
@@ -118,6 +122,7 @@ Doc::~Doc()
 
 void Doc::initEmpty()
 {
+    applyDefaultFontToBlankWorksheet();
     KSharedConfigPtr config = Factory::global().config();
     const int page = config->group("Parameters").readEntry("NbPage", 1);
 
@@ -129,6 +134,16 @@ void Doc::initEmpty()
     map()->styleManager()->createBuiltinStyles();
 
     KoDocument::initEmpty();
+}
+
+void Doc::applyDefaultFontToBlankWorksheet()
+{
+    const QString fontFamily = KoGlobal::preferredDocumentFontFamily();
+    if (!fontFamily.isEmpty()) {
+        map()->styleManager()->defaultStyle()->setFontFamily(fontFamily);
+        map()->textStyleManager()->defaultParagraphStyle()->setFontFamily(fontFamily);
+        map()->textStyleManager()->defaultCharacterStyle()->setFontFamily(fontFamily);
+    }
 }
 
 void Doc::saveConfig()

@@ -23,6 +23,7 @@ public:
     ~KPrPart() override;
 
     void setDocument(KPrDocument *document);
+    void openTemplate(const QUrl &url) override;
 
     /**
      * Creates and shows the start up widget. Reimplemented from KoDocument.

@@ -374,6 +374,8 @@ protected Q_SLOTS:
 private:
     void repaintCaret();
     void repaintSelection();
+    bool showsTextBoxOutline() const;
+    void repaintTextBoxOutline() const;
     KoPointedAt hitTest(const QPointF &point) const;
     bool isEditingGroupedShapeAt(const QPointF &point) const;
     void updateStyleManager();

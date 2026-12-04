@@ -364,8 +364,14 @@ void KoFilterChain::inputFileHelper(KoDocument *document, const QString &alterna
         delete m_inputTempFile;
         m_inputTempFile = 0;
 #endif
+        // The filter reads a temporary native package. Keep the live document
+        // configured for its destination format so later saves still export it.
+        const QByteArray outputMimeType = document->outputMimeType();
+        const int specialOutputFlag = document->specialOutputFlag();
         document->setOutputMimeType(m_chainLinks.current()->from());
-        if (!document->saveNativeFormat(m_inputFile)) {
+        const bool saved = document->saveNativeFormat(m_inputFile);
+        document->setOutputMimeType(outputMimeType, specialOutputFlag);
+        if (!saved) {
             delete m_inputTempFile;
             m_inputTempFile = nullptr;
             m_inputFile.clear();
