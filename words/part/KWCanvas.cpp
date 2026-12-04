@@ -13,11 +13,15 @@
 // words includes
 #include "KWGui.h"
 #include "KWPage.h"
+#include "KWPageManager.h"
 #include "KWView.h"
 #include "KWViewMode.h"
 #include "Words.h"
+#include "frames/KWCopyShape.h"
 #include "frames/KWFrame.h"
+#include "frames/KWFrameLayout.h"
 #include "frames/KWFrameSet.h"
+#include "frames/KWTextFrameSet.h"
 
 // calligra libs includes
 #include <KoAnnotationLayoutManager.h>
@@ -103,6 +107,35 @@ QPointF KWCanvas::viewToDocument(const QPointF &viewPoint) const
     return m_viewMode->viewToDocument(viewPoint, m_viewConverter);
 }
 
+void KWCanvas::setHeaderFooterEditPage(int pageNumber)
+{
+    if (m_headerFooterEditPage != pageNumber) {
+        m_headerFooterEditPage = pageNumber;
+        update();
+    }
+}
+
+QPointF KWCanvas::headerFooterEditOffset(const QRectF &editorRect)
+{
+    if (!m_headerFooterEditPage || KoToolManager::instance()->activeToolId() != QLatin1String("TextToolFactory_ID")) {
+        return {};
+    }
+    const auto *activeDocument = resourceManager()->resource(KoText::CurrentTextDocument).value<void *>();
+    KWTextFrameSet *frameSet = m_view->currentTextFrameSet();
+    if (!frameSet || frameSet->document() != activeDocument || !Words::isHeaderFooter(frameSet)) {
+        return {};
+    }
+    const KWPage page = document()->pageManager()->page(m_headerFooterEditPage);
+    if (!page.isValid()) {
+        return {};
+    }
+    auto *copy = dynamic_cast<KWCopyShape *>(document()->frameLayout()->sequencedShapeOn(frameSet, page));
+    if (!copy || (!editorRect.isEmpty() && !copy->original()->boundingRect().intersects(editorRect))) {
+        return {};
+    }
+    return copy->shapeToDocument(QPointF()) - copy->original()->shapeToDocument(QPointF());
+}
+
 void KWCanvas::contextMenuEvent(QContextMenuEvent *e)
 {
     m_view->popupContextMenu(e->globalPos(), m_toolProxy->popupActionList());
@@ -159,6 +192,7 @@ void KWCanvas::mousePressEvent(QMouseEvent *e)
 {
     const QPointF documentPoint = viewToDocument(e->position() + m_documentOffset);
     if (e->button() == Qt::LeftButton) {
+        m_headerFooterClick = false;
         KoShape *hitShape = shapeManager()->shapeAt(documentPoint, KoFlake::ShapeOnTop);
         const auto selectedShapes = shapeManager()->selection()->selectedShapes(KoFlake::TopLevelSelection);
         const bool objectSelected = std::any_of(selectedShapes.cbegin(), selectedShapes.cend(), [](KoShape *shape) {
@@ -169,6 +203,11 @@ void KWCanvas::mousePressEvent(QMouseEvent *e)
             || activeTool == QLatin1String("CreatePathTool") || activeTool == QLatin1String("ConnectionTool");
         if (!drawingToolActive) {
             const bool selectObject = e->modifiers().testFlag(Qt::AltModifier);
+            if (!(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier)) && m_view->startEditingHeaderFooterAt(documentPoint, false)) {
+                m_headerFooterClick = true;
+                e->accept();
+                return;
+            }
             KoShape *textTarget = selectObject ? nullptr : textBoxAt(documentPoint);
             const bool extendSelection = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
             const bool editingTarget = activeTool == QLatin1String("TextToolFactory_ID") && selectedShapes.size() == 1 && selectedShapes.first() == textTarget;
@@ -223,6 +262,14 @@ void KWCanvas::mousePressEvent(QMouseEvent *e)
 
 void KWCanvas::mouseReleaseEvent(QMouseEvent *e)
 {
+    if (e->button() == Qt::LeftButton && m_headerFooterClick) {
+        // The press activated the owning text frame directly. A normal
+        // tool release could select the page or the footer copy under the pointer.
+        m_headerFooterClick = false;
+        e->accept();
+        return;
+    }
+
     const bool pictureWasSelected = isPictureShapeSelected();
     // MS Word-like auto shape handling: a plain click on a not-yet-selected auto
     // shape (rectangle, ellipse, ...) should just select it with the shape
@@ -333,7 +380,9 @@ void KWCanvas::mouseDoubleClickEvent(QMouseEvent *e)
     }
     // Like in Word a double click into the header or footer of a page starts
     // editing it, which is the only way to reach an empty one.
-    if (e->button() == Qt::LeftButton && m_view->startEditingHeaderFooterAt(documentPoint)) {
+    if (e->button() == Qt::LeftButton && !(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier))
+        && m_view->startEditingHeaderFooterAt(documentPoint, true)) {
+        m_headerFooterClick = true;
         e->setAccepted(true);
         return;
     }

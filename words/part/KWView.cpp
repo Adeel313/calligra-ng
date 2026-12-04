@@ -17,6 +17,7 @@
 #include "KWGui.h"
 #include "KWPageManager.h"
 #include "KWStatusBar.h"
+#include "Words.h"
 #include "WordsDebug.h"
 #include "commands/KWShapeCreateCommand.h"
 #include "dialogs/KWConfigureDialog.h"
@@ -28,9 +29,9 @@
 #include "dialogs/KWSelectBookmarkDialog.h"
 #include "frames/KWCopyShape.h"
 #include "frames/KWFrame.h"
+#include "frames/KWFrameLayout.h"
 #include "frames/KWTextFrameSet.h"
 #include "gemini/ViewModeSwitchEvent.h"
-#include "Words.h"
 #include "mailmerge/KWMailMergeDialog.h"
 #include "mailmerge/KWMailMergeField.h"
 #include "mailmerge/KWMailMergeManager.h"
@@ -277,12 +278,20 @@ KWTextFrameSet *KWView::headerFooterFrameSetAtPointer()
         return nullptr;
     }
     const QPoint viewPoint = m_canvas->mapFromGlobal(QCursor::pos());
-    const QPointF documentPoint = viewConverter()->viewToDocument(m_canvas->documentOffset() + viewPoint - m_canvas->pos());
+    const QPointF documentPoint = m_canvas->viewToDocument(m_canvas->documentOffset() + viewPoint);
     return headerFooterFrameSetAt(documentPoint);
 }
 
 KWTextFrameSet *KWView::headerFooterFrameSetAt(const QPointF &documentPoint) const
 {
+    return headerFooterFrameSetAt(documentPoint, nullptr);
+}
+
+KWTextFrameSet *KWView::headerFooterFrameSetAt(const QPointF &documentPoint, KoShape **hitFrame) const
+{
+    if (hitFrame) {
+        *hitFrame = nullptr;
+    }
     if (!m_document) {
         return nullptr;
     }
@@ -290,6 +299,21 @@ KWTextFrameSet *KWView::headerFooterFrameSetAt(const QPointF &documentPoint) con
     if (!page.isValid()) {
         return nullptr;
     }
+    const KWPageStyle pageStyle = page.pageStyle();
+    KWFrameLayout *layout = m_document->frameLayout();
+    for (KWTextFrameSet *frameSet : layout->getFrameSets(pageStyle)) {
+        if (!frameSet || !Words::isHeaderFooter(frameSet)) {
+            continue;
+        }
+        KoShape *shape = layout->sequencedShapeOn(frameSet, page);
+        if (shape && shape->isVisible(true) && shape->hitTest(documentPoint)) {
+            if (hitFrame) {
+                *hitFrame = shape;
+            }
+            return frameSet;
+        }
+    }
+
     // The page content rect is the main text area; the area above and below it
     // belongs to the header and the footer of that page style.  A footer with
     // content can reach up into the text area, so the page margins are taken
@@ -304,7 +328,6 @@ KWTextFrameSet *KWView::headerFooterFrameSetAt(const QPointF &documentPoint) con
         return nullptr;
     }
 
-    const KWPageStyle pageStyle = page.pageStyle();
     const Words::HeaderFooterType policy = inHeader ? pageStyle.headerPolicy() : pageStyle.footerPolicy();
     if (policy == Words::HFTypeNone) {
         return nullptr;
@@ -317,83 +340,75 @@ KWTextFrameSet *KWView::headerFooterFrameSetAt(const QPointF &documentPoint) con
         type = evenPage ? Words::EvenPagesFooterTextFrameSet : Words::OddPagesFooterTextFrameSet;
     }
 
-    // Prefer the frameset that matches the page side, but fall back to the only
-    // header/footer frameset of that page style: documents that use a single
-    // header or footer for every page do not always end up with the odd/even
-    // frameset the page number suggests.
-    KWTextFrameSet *fallback = nullptr;
-    const QList<KWFrameSet *> frameSets = m_document->frameSets();
-    for (KWFrameSet *frameSet : frameSets) {
-        KWTextFrameSet *textFrameSet = dynamic_cast<KWTextFrameSet *>(frameSet);
-        if (!textFrameSet || textFrameSet->pageStyle() != pageStyle) {
-            continue;
-        }
-        const Words::TextFrameSetType candidate = textFrameSet->textFrameSetType();
-        const bool isHeaderType = candidate == Words::OddPagesHeaderTextFrameSet || candidate == Words::EvenPagesHeaderTextFrameSet;
-        if (isHeaderType != inHeader) {
-            continue;
-        }
-        if (candidate == type) {
-            return textFrameSet;
-        }
-        if (!fallback) {
-            fallback = textFrameSet;
-        }
-    }
-    return fallback;
+    KWTextFrameSet *frameSet = layout->getFrameSet(type, pageStyle);
+    return frameSet && layout->sequencedShapeOn(frameSet, page) ? frameSet : nullptr;
 }
 
-bool KWView::startEditingHeaderFooterAt(const QPointF &documentPoint)
+bool KWView::startEditingHeaderFooterAt(const QPointF &documentPoint, bool doubleClick)
 {
-    if (!m_canvas) {
+    if (!m_canvas || !m_document->isReadWrite()) {
         return false;
     }
-    KWTextFrameSet *frameSet = headerFooterFrameSetAt(documentPoint);
-    if (!frameSet) {
+    KoShape *clickedShape = nullptr;
+    KWTextFrameSet *frameSet = headerFooterFrameSetAt(documentPoint, &clickedShape);
+    if (!frameSet || (!doubleClick && !clickedShape)) {
         return false;
     }
 
-    // Text that is already part of the header/footer keeps the normal
-    // double-click behaviour (selecting the word under the cursor).
-    if (KoShape *hitShape = m_canvas->shapeManager()->shapeAt(documentPoint)) {
-        KoTextShapeData *hitData = qobject_cast<KoTextShapeData *>(hitShape->userData());
-        if (hitData && hitData->document() == frameSet->document() && hitData->document()->characterCount() > 1) {
-            return false;
-        }
-    }
-
-    // The frame that is shown on a page can be a copy of the shape that owns the
-    // text, and only the owning shape can be edited.
     KoShape *editableShape = nullptr;
-    const QList<KoShape *> shapes = frameSet->shapes();
-    for (KoShape *shape : shapes) {
-        if (!dynamic_cast<KWCopyShape *>(shape)) {
-            editableShape = shape;
-            break;
+    if (auto *copy = dynamic_cast<KWCopyShape *>(clickedShape)) {
+        editableShape = copy->original();
+    } else if (clickedShape) {
+        editableShape = clickedShape;
+    } else {
+        for (KoShape *shape : frameSet->shapes()) {
+            if (!dynamic_cast<KWCopyShape *>(shape)) {
+                editableShape = shape;
+                break;
+            }
         }
     }
-    if (!editableShape) {
+    if (!editableShape || !editableShape->isSelectable() || editableShape->isContentProtected()) {
         return false;
     }
 
     KoToolManager *toolManager = KoToolManager::instance();
+    const bool textToolActive = toolManager->activeToolId() == QLatin1String("TextToolFactory_ID");
+    const bool editingFrame = textToolActive && m_canvas->resourceManager()->resource(KoText::CurrentTextDocument).value<void *>() == frameSet->document();
+    const KWPage editPage = m_document->pageManager()->page(documentPoint);
+    m_canvas->setHeaderFooterEditPage(editPage.pageNumber());
+    if (editingFrame && clickedShape == editableShape && m_canvas->shapeManager()->shapeAt(documentPoint) == editableShape) {
+        return false;
+    }
+
     // The text tool keeps editing the shape it already edits, and switching to
     // the tool it already is does nothing, so leave the tool first.  Selecting
     // the header/footer has to happen while it is not the text tool, as the
     // text tool reverts selection changes.
-    const bool textToolActive = toolManager->activeToolId() == QLatin1String("TextToolFactory_ID");
-    if (textToolActive) {
-        toolManager->switchToolRequested(KoInteractionTool_ID);
+    if (!editingFrame) {
+        if (textToolActive) {
+            toolManager->switchToolRequested(KoInteractionTool_ID);
+        }
+        KoSelection *selection = m_canvas->shapeManager()->selection();
+        selection->deselectAll();
+        selection->select(editableShape);
+        toolManager->switchToolRequested(QStringLiteral("TextToolFactory_ID"));
     }
 
-    KoSelection *selection = m_canvas->shapeManager()->selection();
-    selection->deselectAll();
-    selection->select(editableShape);
-    toolManager->switchToolRequested(QStringLiteral("TextToolFactory_ID"));
-
     if (KoTextEditor *editor = KoTextDocument(frameSet->document()).textEditor()) {
-        // Put the cursor at the end of the (possibly still empty) header/footer.
-        editor->setPosition(editor->document()->characterCount() - 1);
+        int position = -1;
+        if (clickedShape) {
+            editableShape->waitUntilReady(*viewConverter(), false);
+            auto *data = qobject_cast<KoTextShapeData *>(editableShape->userData());
+            if (data && data->rootArea()) {
+                const QPointF textPoint = clickedShape->documentToShape(documentPoint) + QPointF(0, data->documentOffset());
+                position = data->rootArea()->hitTest(textPoint, Qt::FuzzyHit).position;
+            }
+        }
+        editor->setPosition(position >= 0 ? position : editor->document()->characterCount() - 1);
+        if (doubleClick && position >= 0) {
+            editor->select(QTextCursor::WordUnderCursor);
+        }
     }
     m_canvas->setFocus(Qt::OtherFocusReason);
     return true;

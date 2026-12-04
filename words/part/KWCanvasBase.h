@@ -105,6 +105,7 @@ protected:
 
     void paintBackgrounds(QPainter &painter, KWViewMode::ViewMap &viewMap);
     void paintPageDecorations(QPainter &painter, KWViewMode::ViewMap &viewMap);
+    void paintTool(QPainter &painter);
     void paintBorder(QPainter &painter, KWViewMode::ViewMap &viewMap);
     void doPaintBorder(QPainter &painter, const KoBorder &border, const QRectF &borderRect) const;
 

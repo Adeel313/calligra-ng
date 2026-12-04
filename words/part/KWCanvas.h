@@ -72,6 +72,9 @@ public:
         return m_view;
     }
 
+    void setHeaderFooterEditPage(int pageNumber);
+    QPointF headerFooterEditOffset(const QRectF &editorRect = {});
+
     void setCursor(const QCursor &cursor) override;
 
 public Q_SLOTS:
@@ -135,6 +138,8 @@ private:
     KoTextShapeData *editableTextBoxData(KoShape *shape);
     bool editTextBox(KoShape *shape);
     KWView *m_view;
+    bool m_headerFooterClick = false;
+    int m_headerFooterEditPage = 0;
 };
 
 #endif

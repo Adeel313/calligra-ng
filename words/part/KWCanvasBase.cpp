@@ -154,8 +154,20 @@ KWViewMode *KWCanvasBase::viewMode() const
 
 void KWCanvasBase::ensureVisible(const QRectF &rect)
 {
-    QRectF viewRect = m_viewMode->documentToView(rect, m_viewConverter);
+    auto *canvas = dynamic_cast<KWCanvas *>(this);
+    const QRectF target = canvas ? rect.translated(canvas->headerFooterEditOffset(rect)) : rect;
+    QRectF viewRect = m_viewMode->documentToView(target, m_viewConverter);
     canvasController()->ensureVisible(viewRect);
+}
+
+void KWCanvasBase::paintTool(QPainter &painter)
+{
+    auto *canvas = dynamic_cast<KWCanvas *>(this);
+    const QPointF offset = canvas ? canvas->headerFooterEditOffset() : QPointF();
+    painter.save();
+    painter.translate(viewConverter()->documentToView(offset) - viewConverter()->documentToView(QPointF()));
+    m_toolProxy->paint(painter, *viewConverter());
+    painter.restore();
 }
 
 bool KWCanvasBase::showAnnotations() const
@@ -265,7 +277,7 @@ void KWCanvasBase::paint(QPainter &painter, const QRectF &paintRect)
                 paintGrid(painter, vm);
 
                 // Paint whatever the tool wants to paint
-                m_toolProxy->paint(painter, *(viewConverter()));
+                paintTool(painter);
                 painter.restore();
 
                 int contentArea = vm.clipRect.width() * vm.clipRect.height();
@@ -451,7 +463,7 @@ void KWCanvasBase::paint(QPainter &painter, const QRectF &paintRect)
                 paintGrid(painter, vm);
 
                 // paint whatever the tool wants to paint
-                m_toolProxy->paint(painter, *(viewConverter()));
+                paintTool(painter);
                 painter.restore();
 
                 int contentArea = vm.clipRect.width() * vm.clipRect.height();
@@ -605,7 +617,7 @@ void KWCanvasBase::paint(QPainter &painter, const QRectF &paintRect)
                     paintGrid(painter, vm);
 
                     // paint whatever the tool wants to paint
-                    m_toolProxy->paint(painter, *(viewConverter()));
+                    paintTool(painter);
 
 
                     int contentArea = qRound(vm.clipRect.width() * vm.clipRect.height());
@@ -624,6 +636,13 @@ void KWCanvasBase::paint(QPainter &painter, const QRectF &paintRect)
 
 void KWCanvasBase::updateCanvas(const QRectF &rc)
 {
+    if (auto *canvas = dynamic_cast<KWCanvas *>(this)) {
+        const QPointF offset = canvas->headerFooterEditOffset(rc);
+        if (!offset.isNull()) {
+            const QRectF viewRect = m_viewMode->documentToView(rc.translated(offset), viewConverter());
+            updateCanvasInternal(viewRect.translated(-m_documentOffset).adjusted(-2, -2, 2, 2));
+        }
+    }
     if (!m_cacheEnabled) { // no caching
         QRectF zoomedRect = m_viewMode->documentToView(rc, viewConverter());
         QVector<KWViewMode::ViewMap> map = m_viewMode->mapExposedRects(zoomedRect, viewConverter());

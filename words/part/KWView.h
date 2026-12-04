@@ -120,7 +120,7 @@ public:
     /// The header or footer text frame set of the page under the mouse, if any.
     KWTextFrameSet *headerFooterFrameSetAtPointer();
     /// The header or footer text frame set the given document point belongs to.
-    /// Returns nullptr for points inside the page's text area.
+    /// When requested, returns the visible frame hit by the point.
     KWTextFrameSet *headerFooterFrameSetAt(const QPointF &documentPoint) const;
 
     /*!
@@ -130,7 +130,7 @@ public:
      * it is still empty and therefore has no text to click on.
      * @return true when the point belongs to a header/footer that is now edited.
      */
-    bool startEditingHeaderFooterAt(const QPointF &documentPoint);
+    bool startEditingHeaderFooterAt(const QPointF &documentPoint, bool doubleClick);
 
     /**
      * Collect the images the clipboard provides.  An image that is only
@@ -195,6 +195,7 @@ protected:
     bool event(QEvent *event) override;
 
 private:
+    KWTextFrameSet *headerFooterFrameSetAt(const QPointF &documentPoint, KoShape **hitFrame) const;
     void setupActions();
     KoPrintJob *createPrintJob() override;
     QPrintDialog *createPrintDialog(KoPrintJob *printJob, QWidget *parent) override;
