@@ -10,7 +10,7 @@ licensing notices in individual files.
 
 ## Contents
 
-The applications currently included in Calligra Suite (version 2.1) are:
+The applications currently included in Calligra NG are:
 
 Office productivity:
 
