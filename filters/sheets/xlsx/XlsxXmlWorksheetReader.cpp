@@ -1466,7 +1466,7 @@ KoFilter::ConversionStatus XlsxXmlWorksheetReader::read_row()
     TRY_READ_ATTR_WITHOUT_NS(r)
     // TRY_READ_ATTR_WITHOUT_NS(spans) // spans are only an optional help
     TRY_READ_ATTR_WITHOUT_NS(ht)
-    // TRY_READ_ATTR_WITHOUT_NS(customHeight) not used atm
+    TRY_READ_ATTR_WITHOUT_NS(customHeight)
     TRY_READ_ATTR_WITHOUT_NS(hidden)
 
     if (!r.isEmpty()) {
@@ -1481,7 +1481,9 @@ KoFilter::ConversionStatus XlsxXmlWorksheetReader::read_row()
 
     m_currentColumn = 0;
     Row *row = m_context->sheet->row(m_currentRow, true);
-    if (!ht.isEmpty()) {
+    // Excel recalculates automatic rows on open, so their saved height can be stale.
+    const bool hasCustomHeight = customHeight == QLatin1String("1") || customHeight == QLatin1String("true");
+    if (hasCustomHeight && !ht.isEmpty()) {
         bool ok;
         qreal height = ht.toDouble(&ok);
         if (ok) {
