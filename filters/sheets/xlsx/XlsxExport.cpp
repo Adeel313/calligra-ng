@@ -187,6 +187,9 @@ QString excelFormula(QString formula)
             inQuotedSheetName = !inQuotedSheetName;
         } else if (ch == QLatin1Char(';') && !inString && !inQuotedSheetName) {
             formula[i] = QLatin1Char(',');
+        } else if (ch == QLatin1Char('=') && !inString && !inQuotedSheetName && i + 1 < formula.size() && formula.at(i + 1) == QLatin1Char('=')) {
+            // Sheets uses == for equality, while Excel formulas use =.
+            formula.remove(i + 1, 1);
         }
     }
     return formula;
