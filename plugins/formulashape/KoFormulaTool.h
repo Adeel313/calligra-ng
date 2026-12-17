@@ -9,6 +9,7 @@
 #define KOFORMULATOOL_H
 
 #include <KoToolBase.h>
+#include <QRectF>
 
 class KoFormulaShape;
 class FormulaEditor;
@@ -101,6 +102,9 @@ protected:
     QStringList supportedPasteMimeTypes() const override;
 
 private:
+    QRectF equationFrame(const KoViewConverter &converter) const;
+    QRectF equationHandle(const KoViewConverter &converter) const;
+
     /// Repaint the cursor and selection
     void repaintCursor();
 
@@ -122,6 +126,8 @@ private:
 
     /// The FormulaEditor the tool uses to move around in the formula
     FormulaEditor *m_formulaEditor;
+    QRectF m_lastDecorationBounds;
+    bool m_handlePressed = false;
 
     QList<FormulaEditor *> m_cursorList;
 

@@ -24,10 +24,12 @@
 #include <KoPointerEvent.h>
 #include <KoSelection.h>
 #include <KoShapeController.h>
+#include <KoViewConverter.h>
 
 #include <KLocalizedString>
 
 #include <QAction>
+#include <QApplication>
 #include <QFile>
 #include <QFileDialog>
 #include <QKeyEvent>
@@ -117,6 +119,7 @@ void KoFormulaTool::activate(ToolActivation toolActivation, const QSet<KoShape *
 
     // Show the formula enlarged while it is being edited.
     m_formulaShape->setEditing(true);
+    repaintCursor();
 
     Q_EMIT formulaShapeChanged(m_formulaShape);
 }
@@ -139,6 +142,11 @@ void KoFormulaTool::deactivate()
         delete m_cursorList.takeAt(0);
     }
     // Editing is over: show the formula at the size of the surrounding text again.
+    if (canvas()) {
+        canvas()->updateCanvas(m_lastDecorationBounds);
+    }
+    m_lastDecorationBounds = QRectF();
+    m_handlePressed = false;
     m_formulaShape->setEditing(false);
     m_formulaShape = nullptr;
 }
@@ -157,12 +165,34 @@ void KoFormulaTool::updateCursor(FormulaCommand *command, bool undo)
 
 void KoFormulaTool::paint(QPainter &painter, const KoViewConverter &converter)
 {
+    if (!m_formulaShape || !m_formulaEditor) {
+        return;
+    }
     painter.save();
     // transform painter from view coordinate system to document coordinate system
     // remember that matrix multiplication is not commutative so painter.matrix
     // has to come last
     painter.setTransform(m_formulaShape->absoluteTransformation(&converter) * painter.transform());
     KoShape::applyConversion(painter, converter);
+    painter.save();
+    const QRectF handle = equationHandle(converter);
+    const qreal dotWidth = converter.viewToDocumentX(3);
+    const qreal dotHeight = converter.viewToDocumentY(3);
+    const QPalette palette = QApplication::palette();
+    QPen border(palette.color(QPalette::Mid));
+    border.setCosmetic(true);
+    painter.setPen(border);
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(equationFrame(converter));
+    painter.setBrush(palette.color(QPalette::Button));
+    painter.drawRect(handle);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(palette.color(QPalette::ButtonText));
+    for (int row = -1; row <= 1; ++row) {
+        const QPointF center = handle.center() + QPointF(0, row * converter.viewToDocumentY(5));
+        painter.drawRect(QRectF(center.x() - dotWidth / 2, center.y() - dotHeight / 2, dotWidth, dotHeight));
+    }
+    painter.restore();
     // Cursor positions are in unscaled element coordinates; the painter is
     // scaled by displayScale() (frame/user resize) * editingScale().
     const qreal scale = m_formulaShape->displayScale();
@@ -174,21 +204,47 @@ void KoFormulaTool::paint(QPainter &painter, const KoViewConverter &converter)
     painter.restore();
 }
 
+QRectF KoFormulaTool::equationFrame(const KoViewConverter &converter) const
+{
+    const qreal horizontalPadding = converter.viewToDocumentX(2);
+    const qreal verticalPadding = converter.viewToDocumentY(2);
+    return QRectF(QPointF(), m_formulaShape->size()).adjusted(-horizontalPadding, -verticalPadding, horizontalPadding, verticalPadding);
+}
+
+QRectF KoFormulaTool::equationHandle(const KoViewConverter &converter) const
+{
+    const QRectF frame = equationFrame(converter);
+    const qreal width = converter.viewToDocumentX(15);
+    return QRectF(frame.left() - width, frame.top(), width, converter.viewToDocumentY(22));
+}
+
 void KoFormulaTool::repaintCursor()
 {
-    canvas()->updateCanvas(m_formulaShape->boundingRect());
+    const KoViewConverter &converter = *canvas()->viewConverter();
+    const QRectF decorations = equationFrame(converter).united(equationHandle(converter));
+    const qreal horizontalMargin = converter.viewToDocumentX(2);
+    const qreal verticalMargin = converter.viewToDocumentY(2);
+    const QRectF bounds =
+        m_formulaShape->shapeToDocument(decorations.adjusted(-horizontalMargin, -verticalMargin, horizontalMargin, verticalMargin));
+    canvas()->updateCanvas(bounds.united(m_lastDecorationBounds).united(m_formulaShape->boundingRect()));
+    m_lastDecorationBounds = bounds;
 }
 
 void KoFormulaTool::mousePressEvent(KoPointerEvent *event)
 {
-    // Check if the event is valid means inside the shape
-    if (!m_formulaShape->boundingRect().contains(event->point)) {
+    const QPointF local = m_formulaShape->absoluteTransformation(nullptr).inverted().map(event->point);
+    m_handlePressed = event->button() == Qt::LeftButton && equationHandle(*canvas()->viewConverter()).contains(local);
+    if (m_handlePressed) {
+        m_formulaEditor->cursor().selectElement(m_formulaShape->formulaData()->formulaElement());
+        repaintCursor();
+        event->accept();
         return;
     }
-    // transform the global coordinates into shape coordinates
-    QPointF p = m_formulaShape->absoluteTransformation(nullptr).inverted().map(event->point);
+    if (!QRectF(QPointF(), m_formulaShape->size()).contains(local)) {
+        return;
+    }
     // the elements are laid out unscaled, the shape is only drawn magnified
-    p /= m_formulaShape->displayScale() * m_formulaShape->editingScale();
+    const QPointF p = local / (m_formulaShape->displayScale() * m_formulaShape->editingScale());
     if (event->modifiers() & Qt::ShiftModifier) {
         m_formulaEditor->cursor().setSelecting(true);
     } else {
@@ -203,6 +259,11 @@ void KoFormulaTool::mousePressEvent(KoPointerEvent *event)
 
 void KoFormulaTool::mouseDoubleClickEvent(KoPointerEvent *event)
 {
+    const QPointF local = m_formulaShape->absoluteTransformation(nullptr).inverted().map(event->point);
+    if (equationHandle(*canvas()->viewConverter()).contains(local)) {
+        mousePressEvent(event);
+        return;
+    }
     if (!m_formulaShape->boundingRect().contains(event->point)) {
         return;
     }
@@ -223,7 +284,7 @@ void KoFormulaTool::mouseDoubleClickEvent(KoPointerEvent *event)
 void KoFormulaTool::mouseMoveEvent(KoPointerEvent *event)
 {
     //     Q_UNUSED( event )
-    if (!(event->buttons() & Qt::LeftButton)) {
+    if (!(event->buttons() & Qt::LeftButton) || m_handlePressed) {
         return;
     }
     // Check if the event is valid means inside the shape
@@ -243,9 +304,10 @@ void KoFormulaTool::mouseMoveEvent(KoPointerEvent *event)
 
 void KoFormulaTool::mouseReleaseEvent(KoPointerEvent *event)
 {
-    Q_UNUSED(event)
-
-    // TODO Implement drag and drop
+    if (m_handlePressed && event->button() == Qt::LeftButton) {
+        m_handlePressed = false;
+        event->accept();
+    }
 }
 
 void KoFormulaTool::keyPressEvent(QKeyEvent *event)
