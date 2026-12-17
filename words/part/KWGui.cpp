@@ -151,7 +151,7 @@ namespace
 {
 /// A ribbon group: a title plus the actions to show in it (action name, button label).
 struct RibbonGroup {
-    enum Layout { LargeButtons, LargeAndStacked, Stacked, CompactStacked, SingleColumn, CheckBoxes, PreviewNavigation, ZoomButtons, HomeEdit, HomeSearch };
+    enum Layout { LargeButtons, LargeAndStacked, Stacked, CompactStacked, SingleColumn, CheckBoxes, PreviewNavigation, ZoomButtons };
     QString title;
     QList<QPair<QString, QString>> actions;
     Layout layout = LargeButtons;
@@ -635,8 +635,7 @@ static void populateRibbonGroups(QWidget *page,
             // A single prominent command beside compact stacks of three
             // mirrors Office's groups without making every action oversized.
             const int largeCount = groupInfo.layout == RibbonGroup::ZoomButtons ? 3
-                : ((groupInfo.layout == RibbonGroup::LargeAndStacked || groupInfo.layout == RibbonGroup::PreviewNavigation
-                    || groupInfo.layout == RibbonGroup::HomeEdit || groupInfo.layout == RibbonGroup::HomeSearch) ? 1 : 0);
+                : ((groupInfo.layout == RibbonGroup::LargeAndStacked || groupInfo.layout == RibbonGroup::PreviewNavigation) ? 1 : 0);
             const bool large = groupInfo.layout == RibbonGroup::LargeButtons || buttonIndex < largeCount;
             if (action->menu()) {
                 button->setPopupMode(actionName == QLatin1String("add_shape") || action->property("ribbonMenuOnly").toBool()
@@ -646,30 +645,8 @@ static void populateRibbonGroups(QWidget *page,
                 button->setProperty("ribbonPreferredIconSize", iconSize);
             }
             KoRibbonLayout::configureButton(button, large ? Qt::ToolButtonTextUnderIcon : Qt::ToolButtonTextBesideIcon, compactStack);
-            // The format painter is a brush, which reads better as one larger
-            // picture than as a picture beside its name.
-            const bool iconOnly = actionName == QLatin1String("format_painter");
-            if (iconOnly) {
-                KoRibbonLayout::configureButton(button, Qt::ToolButtonIconOnly);
-                button->setIconSize(QSize(28, 28));
-                button->setMinimumSize(36, 36);
-                button->setToolTip(label);
-                button->setAccessibleName(label);
-            }
             const int compactIndex = buttonIndex - largeCount;
-            if (groupInfo.layout == RibbonGroup::HomeEdit || groupInfo.layout == RibbonGroup::HomeSearch) {
-                if (!iconOnly) {
-                    button->setIconSize(large ? QSize(36, 36) : QSize(20, 20));
-                }
-                button->setMinimumSize(0, 0);
-                button->setMinimumSize(button->sizeHint().expandedTo(QSize(large ? 60 : 28, large ? 72 : 24)));
-                if (large) {
-                    buttonLayout->addWidget(button, 0, 0, 2, 1, Qt::AlignTop);
-                } else {
-                    // Keep the final shortcut beside the second one so the group fits in two rows.
-                    buttonLayout->addWidget(button, qMin(compactIndex, 1), 1 + compactIndex / 2, Qt::AlignLeft);
-                }
-            } else if (large) {
+            if (large) {
                 buttonLayout->addWidget(button, 0, buttonIndex, 2, 1, Qt::AlignTop);
             } else if (groupInfo.layout == RibbonGroup::SingleColumn) {
                 // A narrow band like Word's Editing group: one compact command
@@ -1242,13 +1219,13 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
                       {QStringLiteral("edit_cut"), i18n("Cut")},
                       {QStringLiteral("edit_copy"), i18n("Copy")},
                       {QStringLiteral("format_painter"), i18n("Format painter")}},
-                     10, RibbonGroup::HomeEdit);
+                     10, RibbonGroup::CompactStacked);
         addHomeGroup(i18n("Search"),
                      {{QStringLiteral("edit_find"), i18n("Search")},
                       {QStringLiteral("edit_replace"), i18n("Replace")},
                       {QStringLiteral("edit_findnext"), i18n("Search again")},
                       {QStringLiteral("ribbon_go_to_page"), i18n("Go to")}},
-                     50, RibbonGroup::HomeSearch);
+                     50, RibbonGroup::CompactStacked);
         addHomeGroup(i18n("Selection"),
                      {{QStringLiteral("edit_select_all"), i18n("Select all")}},
                      60, RibbonGroup::LargeButtons);

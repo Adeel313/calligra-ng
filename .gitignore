@@ -1,5 +1,6 @@
 *.trace
 build
+/build-win/
 qtcreator-build
 *.kdev4
 *~

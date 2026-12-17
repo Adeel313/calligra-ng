@@ -1,0 +1,16 @@
+Package/Identity/Name
+Reverse4k.CalligraNG
+Package/Identity/Publisher
+CN=5F36F2EA-0238-4CB0-AC37-55396452BC23
+Package/Properties/PublisherDisplayName
+Reverse4k
+Package Family Name (PFN)
+Reverse4k.CalligraNG_3m2yt0qwskv7r
+Package SID
+S-1-15-2-606954533-2967714989-4185887801-2303280603-3229834195-3507093160-3562296679
+Store ID
+9NQK1L1LBXN3
+Store deep link
+ms-windows-store://pdp/?productid=9NQK1L1LBXN3
+Web Store URL
+https://apps.microsoft.com/detail/9NQK1L1LBXN3
