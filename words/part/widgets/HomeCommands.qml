@@ -28,22 +28,14 @@ GridLayout {
             Layout.rowSpan: modelData.large ? 2 : 1
             Layout.alignment: Qt.AlignLeft | Qt.AlignTop
 
-            Button {
+            HomeRibbonButton {
                 id: commandButton
-                Layout.preferredWidth: entry.modelData.large ? 54
-                    : entry.modelData.showLabel ? Math.max(28, implicitContentWidth + 10) : 28
-                Layout.preferredHeight: entry.modelData.large ? 59 : 28
-                padding: 4
-                font.pixelSize: 12
-                flat: true
+                Layout.preferredWidth: entry.modelData.large ? Math.max(54, implicitWidth) : implicitWidth
                 text: entry.modelData.label
-                display: entry.modelData.large ? AbstractButton.TextUnderIcon
-                    : entry.modelData.showLabel ? AbstractButton.TextBesideIcon
-                    : AbstractButton.IconOnly
-                icon.source: entry.modelData.iconUrl
-                icon.width: entry.modelData.large ? 27 : 18
-                icon.height: entry.modelData.large ? 27 : 18
-                icon.color: "transparent"
+                stacked: entry.modelData.large
+                showLabel: entry.modelData.large || entry.modelData.showLabel
+                imageSource: entry.modelData.iconUrl
+                imageSize: entry.modelData.large ? 27 : 18
                 checkable: entry.command && entry.command.checkable
                 checked: entry.command && entry.command.checked
                 RibbonToolTip {
@@ -54,14 +46,11 @@ GridLayout {
                 onClicked: entry.command.trigger()
             }
 
-            Button {
-                Layout.preferredWidth: 16
-                Layout.preferredHeight: 28
+            HomeRibbonButton {
+                Layout.preferredWidth: 17
                 padding: 0
-                font.pixelSize: 12
-                flat: true
                 visible: !!entry.menuCommand
-                text: "\u25be"
+                dropdown: true
                 Accessible.name: entry.modelData.label
                 onClicked: entry.menuCommand.trigger()
             }

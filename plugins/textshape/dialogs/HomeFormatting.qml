@@ -2,6 +2,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import "qrc:/calligra/words/widgets" as WordsRibbon
 
@@ -24,7 +25,7 @@ ColumnLayout {
             picker.openMenu(anchor.x, anchor.y, width)
         }
 
-        TextField {
+        Basic.TextField {
             id: input
             Layout.fillWidth: true
             Layout.preferredHeight: 26
@@ -33,6 +34,11 @@ ColumnLayout {
             leftPadding: 7
             rightPadding: 4
             font.pixelSize: 12
+            background: Rectangle {
+                radius: 4
+                color: input.palette.base
+                border.color: input.activeFocus ? input.palette.highlight : input.palette.mid
+            }
             text: field.picker ? field.picker.currentText : ""
             Accessible.name: field.picker ? field.picker.label : ""
             selectByMouse: true
@@ -47,8 +53,8 @@ ColumnLayout {
             }
         }
 
-        Button {
-            text: "\u25be"
+        WordsRibbon.HomeRibbonButton {
+            dropdown: true
             Layout.preferredWidth: 20
             Layout.preferredHeight: 26
             padding: 0
@@ -106,19 +112,11 @@ ColumnLayout {
                     modelData.openMenu(anchor.x, anchor.y)
                 }
 
-                Button {
+                WordsRibbon.HomeRibbonButton {
                     id: commandButton
-                    flat: true
-                    Layout.preferredWidth: Math.max(27, implicitContentWidth + 8)
-                    Layout.preferredHeight: 25
-                    padding: 3
-                    font.pixelSize: 12
-                    text: entry.commandState.hasMenu && entry.commandState.menuOnly
-                        ? "\u25be" : entry.commandState.text
-                    icon.source: entry.commandState.icon
-                    icon.width: 18
-                    icon.height: 18
-                    icon.color: "transparent"
+                    dropdown: entry.commandState.hasMenu && entry.commandState.menuOnly
+                    text: entry.commandState.text
+                    imageSource: entry.commandState.icon
                     checkable: entry.commandState.checkable
                     checked: entry.commandState.checked
                     Accessible.name: entry.commandState.label
@@ -135,14 +133,11 @@ ColumnLayout {
                     }
                 }
 
-                Button {
+                WordsRibbon.HomeRibbonButton {
                     visible: entry.commandState.hasMenu && !entry.commandState.menuOnly
                     Layout.preferredWidth: 16
-                    Layout.preferredHeight: 25
                     padding: 0
-                    font.pixelSize: 12
-                    flat: true
-                    text: "\u25be"
+                    dropdown: true
                     Accessible.name: entry.commandState.label
                     onClicked: entry.openMenu()
                 }

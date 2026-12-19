@@ -130,7 +130,7 @@ endif()
 add_library(wordsprivate SHARED ${wordsprivate_LIB_SRCS})
 qt_add_resources(wordsprivate words_home_ribbon
     PREFIX "/calligra/words"
-    FILES widgets/HomeCommands.qml widgets/RibbonControl.qml widgets/RibbonGallery.qml widgets/RibbonToolTip.qml
+    FILES widgets/HomeCommands.qml widgets/HomeRibbonButton.qml widgets/RibbonControl.qml widgets/RibbonGallery.qml widgets/RibbonToolTip.qml
           widgets/LayoutPresets.qml widgets/LayoutSpacing.qml
 )
 generate_export_header(wordsprivate

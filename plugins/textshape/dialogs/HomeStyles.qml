@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "qrc:/calligra/words/widgets" as WordsRibbon
 
 RowLayout {
     id: root
@@ -53,14 +54,14 @@ RowLayout {
         }
     }
 
-    Button {
+    WordsRibbon.HomeRibbonButton {
         id: more
         Layout.preferredWidth: 24
         Layout.preferredHeight: 54
         Layout.maximumHeight: 60
         Layout.fillHeight: true
         Layout.alignment: Qt.AlignVCenter
-        text: "\u25be"
+        dropdown: true
         padding: 0
         font.pixelSize: 12
         Accessible.name: qsTr("More Styles")
