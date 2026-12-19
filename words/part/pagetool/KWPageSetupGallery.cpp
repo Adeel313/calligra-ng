@@ -9,12 +9,16 @@
 #include <KLocalizedString>
 
 #include <QEnterEvent>
+#include <QBuffer>
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QQmlContext>
+#include <QQuickWidget>
+#include <QToolButton>
 #include <QWidgetAction>
 
 #include <functional>
@@ -222,11 +226,11 @@ void paintCommandIcon(QPainter &painter, PageSetupKind kind, const QPalette &pal
  * A picture of the page over its name, with the arrow that opens the presets of
  * the entry underneath, like the page setup gallery of an office suite.
  */
-class KWPageSetupGallery::GalleryTile : public QWidget
+class KWPageSetupGallery::GalleryTile : public QToolButton
 {
 public:
     GalleryTile(const QPixmap &preview, const QString &caption, QWidget *parent, bool ribbon = false)
-        : QWidget(parent)
+        : QToolButton(parent)
         , m_preview(preview)
         , m_caption(caption)
         , m_ribbon(ribbon)
@@ -235,6 +239,17 @@ public:
         setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         setCursor(Qt::PointingHandCursor);
         setToolTip(i18n("%1: choose a preset", caption));
+        setText(caption);
+        setIcon(QIcon(preview));
+        setIconSize(PreviewSize);
+        setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        setProperty("wordsRibbonPresetTile", ribbon);
+        setProperty("wordsLayoutControl", ribbon);
+        connect(this, &QToolButton::clicked, this, [this] {
+            if (activated) {
+                activated();
+            }
+        });
     }
 
     std::function<void()> activated;
@@ -242,6 +257,8 @@ public:
     void setPreview(const QPixmap &preview)
     {
         m_preview = preview;
+        setIcon(QIcon(preview));
+        setProperty("wordsRibbonPreviewRevision", preview.cacheKey());
         update();
     }
 
@@ -566,39 +583,45 @@ QPixmap KWPageSetupGallery::preview(PageSetupKind kind, const QVariant &value, c
 
 void KWPageSetupGallery::openVariants(PageSetupKind kind, const QList<Variant> &variants, const QWidget *anchor)
 {
+    if (auto *view = qobject_cast<QWidget *>(anchor->property("wordsQuickRibbonView").value<QObject *>())) {
+        anchor = view;
+    }
     auto *menu = new QMenu(const_cast<QWidget *>(anchor));
     menu->setAttribute(Qt::WA_DeleteOnClose, true);
 
-    if (kind == PageSetupKind::Breaks) {
-        // A break is an action, so its list stays a plain menu with small
-        // icons instead of large pictures of the page.
-        for (const Variant &variant : variants) {
-            QAction *action = menu->addAction(QIcon(breakIcon(variant.value.toString(), palette())), variant.caption);
-            connect(action, &QAction::triggered, this, [this, kind, variant] { chooseVariant(kind, variant); });
-        }
-        menu->popup(anchor->mapToGlobal(QPoint(anchor->width() / 2 - menu->sizeHint().width() / 2, anchor->height())));
-        return;
-    }
-
-    // The presets of the other entries are a row of page pictures in a menu, the
-    // way the page setup gallery of an office suite shows them.
-    auto *row = new QWidget(menu);
-    auto *rowLayout = new QHBoxLayout(row);
-    rowLayout->setContentsMargins(4, 4, 4, 4);
-    rowLayout->setSpacing(2);
+    const bool breaks = kind == PageSetupKind::Breaks;
+    QVariantList presets;
     for (const Variant &variant : variants) {
-        auto *tile = new GalleryTile(preview(kind, variant.value, palette(), variant.custom), variant.caption, row);
-        tile->activated = [this, kind, variant, menu] {
+        auto *command = new QAction(variant.caption, menu);
+        connect(command, &QAction::triggered, this, [this, kind, variant, menu] {
             menu->close();
             chooseVariant(kind, variant);
-        };
-        rowLayout->addWidget(tile);
+        });
+        const QPixmap image = breaks ? breakIcon(variant.value.toString(), palette())
+                                     : preview(kind, variant.value, palette(), variant.custom);
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        const QString imageUrl = QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+        presets.append(QVariantMap{
+            {QStringLiteral("command"), QVariant::fromValue(command)},
+            {QStringLiteral("image"), imageUrl},
+        });
     }
 
+    auto *view = new QQuickWidget(menu);
+    view->setResizeMode(QQuickWidget::SizeRootObjectToView);
+    view->setFocusPolicy(Qt::StrongFocus);
+    view->rootContext()->setContextProperty(QStringLiteral("layoutPresets"), presets);
+    view->rootContext()->setContextProperty(QStringLiteral("layoutBreaks"), breaks);
+    view->setSource(QUrl(QStringLiteral("qrc:/calligra/words/widgets/LayoutPresets.qml")));
+    view->setFixedSize(view->initialSize());
     auto *action = new QWidgetAction(menu);
-    action->setDefaultWidget(row);
+    action->setDefaultWidget(view);
     menu->addAction(action);
     menu->popup(anchor->mapToGlobal(QPoint(anchor->width() / 2 - menu->sizeHint().width() / 2, anchor->height())));
+    view->setFocus();
 }
 
 void KWPageSetupGallery::chooseVariant(PageSetupKind kind, const Variant &variant)

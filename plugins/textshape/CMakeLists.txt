@@ -177,6 +177,17 @@ ki18n_wrap_ui(textshape_SRCS
 
 add_library(calligra_shape_text MODULE ${textshape_SRCS})
 
+find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS QuickWidgets)
+target_sources(calligra_shape_text PRIVATE dialogs/WordsHomeControls.cpp)
+qt_add_resources(calligra_shape_text words_home_formatting
+    PREFIX "/calligra/textshape"
+    FILES
+        dialogs/HomeFormatting.qml
+        dialogs/HomeFontChoices.qml
+        dialogs/HomeStyles.qml
+        dialogs/HomeStyleCard.qml
+        dialogs/HomeAllStyles.qml
+)
 
 target_link_libraries(calligra_shape_text
   kotext
@@ -189,6 +200,7 @@ target_link_libraries(calligra_shape_text
   KF6::WidgetsAddons
   KF6::Completion
   Qt6::Network
+  Qt6::QuickWidgets
 )
 
 if( SHOULD_BUILD_FEATURE_RDF )

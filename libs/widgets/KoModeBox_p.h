@@ -110,7 +110,8 @@ public Q_SLOTS:
     /**
      * Add a page that is not bound to a tool, shown as its own tab after the
      * tool tabs, for instance a ribbon style View tab.
-     * The mode box takes ownership of @p page.
+     * The mode box takes ownership of @p page. Call updateShownTools() after
+     * registering the initial pages to lay out their tabs together.
      *
      * When neither @p beforeToolTabs nor @p afterToolTabs is set, the page is
      * placed after the tool tab identified by @p afterToolId (or after the
@@ -140,6 +141,7 @@ public Q_SLOTS:
     void setRibbonCollapsed(bool collapsed);
 
 protected:
+    void resizeEvent(QResizeEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 

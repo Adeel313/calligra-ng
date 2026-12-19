@@ -576,6 +576,66 @@ const QHash<QString, QString> &commandIconTable()
     return table;
 }
 
+QIcon desktopThemeIcon(const QString &name)
+{
+    // Ribbon refreshes revisit the same commands. Cache misses too, since
+    // looking up an absent icon can visit every directory in a disk theme.
+    struct Theme {
+        QString name;
+        QString fallbackName;
+        QStringList searchPaths;
+        QStringList fallbackPaths;
+        bool operator==(const Theme &) const = default;
+    };
+    const Theme theme{QIcon::themeName(), QIcon::fallbackThemeName(), QIcon::themeSearchPaths(), QIcon::fallbackSearchPaths()};
+    static Theme cachedTheme;
+    static QHash<QString, QIcon> icons;
+    if (theme != cachedTheme) {
+        cachedTheme = theme;
+        icons.clear();
+    }
+    const auto cached = icons.constFind(name);
+    if (cached != icons.constEnd()) {
+        return cached.value();
+    }
+    const QIcon icon = QIcon::fromTheme(name);
+    const QIcon result = icon.isNull() ? QIcon() : icon;
+    icons.insert(name, result);
+    return result;
+}
+
+QIcon desktopCommandIcon(const QString &name)
+{
+    static const QHash<QString, QString> names = {
+        {QStringLiteral("file_new"), QStringLiteral("document-new")},
+        {QStringLiteral("file_open"), QStringLiteral("document-open")},
+        {QStringLiteral("file_save"), QStringLiteral("document-save")},
+        {QStringLiteral("file_save_as"), QStringLiteral("document-save-as")},
+        {QStringLiteral("file_print"), QStringLiteral("document-print")},
+        {QStringLiteral("file_print_preview"), QStringLiteral("document-print-preview")},
+        {QStringLiteral("edit_replace"), QStringLiteral("edit-find-replace")},
+        {QStringLiteral("format_bold"), QStringLiteral("format-text-bold")},
+        {QStringLiteral("format_italic"), QStringLiteral("format-text-italic")},
+        {QStringLiteral("format_underline"), QStringLiteral("format-text-underline")},
+        {QStringLiteral("format_strikeout"), QStringLiteral("format-text-strikethrough")},
+        {QStringLiteral("format_sub"), QStringLiteral("format-text-subscript")},
+        {QStringLiteral("format_super"), QStringLiteral("format-text-superscript")},
+        {QStringLiteral("format_alignleft"), QStringLiteral("format-justify-left")},
+        {QStringLiteral("format_aligncenter"), QStringLiteral("format-justify-center")},
+        {QStringLiteral("format_alignright"), QStringLiteral("format-justify-right")},
+        {QStringLiteral("format_alignblock"), QStringLiteral("format-justify-fill")},
+        {QStringLiteral("format_textcolor"), QStringLiteral("format-text-color")},
+        {QStringLiteral("format_painter"), QStringLiteral("draw-brush")},
+        {QStringLiteral("insert_picture"), QStringLiteral("insert-image")},
+    };
+    QString iconName = names.value(name);
+    if (iconName.isEmpty()) {
+        iconName = name;
+        iconName.replace(QLatin1Char('_'), QLatin1Char('-'));
+    }
+    return desktopThemeIcon(iconName);
+}
+
 }
 
 namespace KoRibbonIcons
@@ -584,6 +644,12 @@ QIcon forCommand(const QString &name)
 {
     if (name.isEmpty()) {
         return QIcon();
+    }
+    if (qApp && qApp->property("useDesktopRibbonIcons").toBool()) {
+        const QIcon icon = desktopCommandIcon(name);
+        if (!icon.isNull()) {
+            return icon;
+        }
     }
     const QHash<QString, QString> &commands = commandIconTable();
     const auto symbol = commands.constFind(name);
@@ -596,6 +662,12 @@ QIcon forCommand(const QString &name)
 
 QIcon forThemeIcon(const QString &themeName, const QIcon &fallback)
 {
+    if (qApp && qApp->property("useDesktopRibbonIcons").toBool()) {
+        const QIcon icon = desktopThemeIcon(themeName);
+        if (!icon.isNull()) {
+            return icon;
+        }
+    }
     const auto symbol = themeSymbolTable().constFind(themeName);
     if (symbol != themeSymbolTable().constEnd()) {
         const QIcon icon = coloredIcon(symbol.value());

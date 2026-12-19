@@ -661,6 +661,15 @@ void SimpleTableWidget::fillStyleGallery()
     qDeleteAll(m_styleButtons);
     m_styleButtons.clear();
 
+    const bool wordsRibbon = qApp->applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive);
+    const auto addStyleButton = [this, layout, wordsRibbon](QToolButton *button) {
+        const int index = m_styleButtons.size();
+        const int row = wordsRibbon ? index % 2 : index / 3;
+        const int column = wordsRibbon ? index / 2 : index % 3;
+        layout->addWidget(button, row, column, Qt::AlignVCenter);
+        m_styleButtons.append(button);
+    };
+
     struct Look {
         int look;
         QString name;
@@ -696,8 +705,7 @@ void SimpleTableWidget::fillStyleGallery()
             Q_EMIT doneWithFocus();
             updateTableState();
         });
-        layout->addWidget(button, m_styleButtons.size() / 3, m_styleButtons.size() % 3, Qt::AlignVCenter);
-        m_styleButtons.append(button);
+        addStyleButton(button);
     }
 
     // The table styles the document itself defines follow the built in looks.
@@ -721,8 +729,7 @@ void SimpleTableWidget::fillStyleGallery()
                 Q_EMIT doneWithFocus();
                 updateTableState();
             });
-            layout->addWidget(button, m_styleButtons.size() / 3, m_styleButtons.size() % 3, Qt::AlignVCenter);
-            m_styleButtons.append(button);
+            addStyleButton(button);
         }
     }
 }

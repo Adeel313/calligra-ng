@@ -121,6 +121,9 @@ QDockWidget *KoModeBoxFactory::createDockWidget()
                            customPage.afterToolTabs,
                            customPage.afterToolId);
     }
+    if (!d->customPages.isEmpty()) {
+        box->updateShownTools({});
+    }
     for (const Private::ToolTabWidget &toolTabWidget : d->toolTabWidgets) {
         box->addWidgetToToolTab(toolTabWidget.toolId, toolTabWidget.widget);
     }

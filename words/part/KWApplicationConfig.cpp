@@ -15,7 +15,7 @@
 
 KWApplicationConfig::KWApplicationConfig()
     : m_viewFrameBorders(true)
-    , m_viewRulers(false)
+    , m_viewRulers(true)
     , m_showFormattingChars(false)
     , m_showTableBorders(true)
     , m_showSectionBounds(false)

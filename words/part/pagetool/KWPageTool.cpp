@@ -17,18 +17,16 @@
 
 // Qt includes
 #include <QList>
-#include <QGridLayout>
 #include <QHBoxLayout>
-#include <QVBoxLayout>
 #include <QDoubleSpinBox>
 #include <QIcon>
-#include <QLabel>
+#include <QQmlContext>
+#include <QQuickWidget>
 #include <QToolButton>
 #include <QTextBlockFormat>
 #include <QTextCharFormat>
 #include <QMenu>
 #include <QTimer>
-#include <QSignalBlocker>
 #include <QWidgetAction>
 
 #include <algorithm>
@@ -246,6 +244,7 @@ QList<QPointer<QWidget>> KWPageTool::createOptionWidgets()
     };
     const auto addButton = [](QHBoxLayout *layout, const QString &text, const QIcon &icon, bool iconOnly = false) {
         auto *button = new QToolButton(layout->parentWidget());
+        button->setProperty("wordsLayoutControl", true);
         button->setText(text);
         button->setIcon(icon);
         const int iconSize = iconOnly ? 22 : 28;
@@ -341,20 +340,13 @@ QList<QPointer<QWidget>> KWPageTool::createOptionWidgets()
     auto *indentMenu = new QMenu(indentSpacing);
     indentSpacing->setMenu(indentMenu);
     indentSpacing->setPopupMode(QToolButton::InstantPopup);
-    auto *paragraphGroup = new QWidget(indentMenu);
-    auto *paragraphLayout = new QGridLayout(paragraphGroup);
-    paragraphLayout->setContentsMargins(2, 1, 2, 1);
-    paragraphLayout->setHorizontalSpacing(4);
-    paragraphLayout->setVerticalSpacing(1);
-    paragraphLayout->setSizeConstraint(QLayout::SetFixedSize);
     const KoUnit unit = m_document->unit();
     const QStringList paragraphLabels = {i18n("Before"), i18n("After"), i18n("Left"), i18n("Right")};
-    auto *indentTitle = new QLabel(i18n("Indent"), paragraphGroup);
-    auto *spacingTitle = new QLabel(i18n("Spacing"), paragraphGroup);
-    paragraphLayout->addWidget(indentTitle, 0, 0, 1, 2);
-    paragraphLayout->addWidget(spacingTitle, 0, 2, 1, 2);
+    QVariantList fields;
     for (int i = 0; i < paragraphLabels.size(); ++i) {
-        auto *field = new QDoubleSpinBox(paragraphGroup);
+        auto *field = new QDoubleSpinBox(indentSpacing);
+        field->hide();
+        fields.append(QVariant::fromValue(static_cast<QObject *>(field)));
         field->setObjectName(QStringLiteral("layoutParagraph%1").arg(i));
         field->setDecimals(2);
         field->setRange(-1000.0, 1000.0);
@@ -368,19 +360,15 @@ QList<QPointer<QWidget>> KWPageTool::createOptionWidgets()
             if (editor) {
                 const QTextBlockFormat format = editor->blockFormat();
                 const qreal values[] = {format.topMargin(), format.bottomMargin(), format.leftMargin(), format.rightMargin()};
-                const QSignalBlocker blocker(field);
+                field->setProperty("refreshingLayoutValue", true);
                 field->setValue(unit.toUserValue(values[i]));
+                field->setProperty("refreshingLayoutValue", false);
             }
         });
-        auto *label = new QLabel(paragraphLabels.at(i), paragraphGroup);
-        label->setBuddy(field);
-        // Indentation on the left, spacing on the right; each is a
-        // labelled pair of vertically stacked fields, as in Word.
-        const int column = i < 2 ? 2 : 0;
-        const int row = 1 + i % 2;
-        paragraphLayout->addWidget(label, row, column);
-        paragraphLayout->addWidget(field, row, column + 1);
-        connect(field, &QDoubleSpinBox::valueChanged, this, [this, unit, i](double value) {
+        connect(field, &QDoubleSpinBox::valueChanged, this, [this, field, unit, i](double value) {
+            if (field->property("refreshingLayoutValue").toBool()) {
+                return;
+            }
             KoTextEditor *editor = KoTextEditor::getTextEditorFromCanvas(m_canvas);
             if (!editor) {
                 return;
@@ -406,8 +394,16 @@ QList<QPointer<QWidget>> KWPageTool::createOptionWidgets()
             editor->mergeBlockFormat(format);
         });
     }
+    auto *spacingView = new QQuickWidget(indentMenu);
+    spacingView->setResizeMode(QQuickWidget::SizeRootObjectToView);
+    spacingView->setFocusPolicy(Qt::StrongFocus);
+    spacingView->rootContext()->setContextProperty(QStringLiteral("layoutSpacingFields"), fields);
+    spacingView->rootContext()->setContextProperty(QStringLiteral("layoutIndentTitle"), i18n("Indent"));
+    spacingView->rootContext()->setContextProperty(QStringLiteral("layoutSpacingTitle"), i18n("Spacing"));
+    spacingView->setSource(QUrl(QStringLiteral("qrc:/calligra/words/widgets/LayoutSpacing.qml")));
+    spacingView->setFixedSize(spacingView->initialSize());
     auto *indentAction = new QWidgetAction(indentMenu);
-    indentAction->setDefaultWidget(paragraphGroup);
+    indentAction->setDefaultWidget(spacingView);
     indentMenu->addAction(indentAction);
 
     auto *paragraphSettings = addButton(paragraphButtons, i18n("Paragraph…"),

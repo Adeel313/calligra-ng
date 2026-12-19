@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: LGPL-2.0-or-later
  */
 #include "SimpleParagraphWidget.h"
+#include "WordsHomeControls.h"
 #include "FormattingButton.h"
 #include "TextTool.h"
 #include <KoStyleThumbnailer.h>
@@ -154,20 +155,52 @@ public:
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &) const override
     {
         const bool words = QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive);
-        return QSize(qMax(words ? 160 : 112, option.fontMetrics.horizontalAdvance(QStringLiteral("AaBbCcDd")) + 24),
-                     qMax(68, option.fontMetrics.lineSpacing() * 3 + 16));
+        return QSize(qMax(words ? 96 : 112, option.fontMetrics.horizontalAdvance(QStringLiteral("AaBbCcDd")) + 24),
+                     qMax(words ? 62 : 68, option.fontMetrics.lineSpacing() * 3 + 16));
     }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         painter->save();
         const QRect card = option.rect.adjusted(2, 2, -2, -2);
+        auto *style = m_manager() ? m_manager()->paragraphStyle(index.internalId()) : nullptr;
+        const bool active = option.state & (QStyle::State_Selected | QStyle::State_HasFocus);
+        if (QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+            const bool light = option.palette.color(QPalette::Base).lightness() > option.palette.color(QPalette::Text).lightness();
+            const bool hovered = option.state & QStyle::State_MouseOver;
+            const QColor accent = light ? QColor(QStringLiteral("#006b66")) : option.palette.color(QPalette::Highlight);
+            const QColor border = active || hovered ? accent
+                : (light ? QColor(QStringLiteral("#dbe4e7")) : option.palette.color(QPalette::Mid));
+            const QColor fill = active || hovered
+                ? (light ? QColor(QStringLiteral("#eef5f5")) : option.palette.color(QPalette::AlternateBase))
+                : option.palette.color(QPalette::Base);
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(QPen(border, 1));
+            painter->setBrush(fill);
+            painter->drawRoundedRect(QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+            if (style) {
+                QFont sampleFont = style->font();
+                const qreal previewSize = sampleFont.pointSizeF() > 0 ? sampleFont.pointSizeF() : 12;
+                sampleFont.setPointSizeF(qBound(11.0, previewSize, 20.0));
+                const int labelHeight = option.fontMetrics.height() + 5;
+                painter->setFont(sampleFont);
+                painter->setPen(light && style->foreground().color().isValid() && style->foreground().style() != Qt::NoBrush
+                                    ? style->foreground().color()
+                                    : option.palette.color(QPalette::Text));
+                painter->drawText(card.adjusted(4, 2, -4, -labelHeight), Qt::AlignCenter, QStringLiteral("Aa"));
+                painter->setFont(option.font);
+                painter->setPen(active ? accent : option.palette.color(QPalette::Text));
+                const QRect label(card.left() + 5, card.bottom() - labelHeight, card.width() - 10, labelHeight);
+                painter->drawText(label, Qt::AlignCenter, option.fontMetrics.elidedText(style->name(), Qt::ElideRight, label.width()));
+            }
+            painter->restore();
+            return;
+        }
         painter->fillRect(card, Qt::white);
         const int labelHeight = option.fontMetrics.lineSpacing() + 8;
         const QSize previewSize(qMax(1, card.width() - 8), qMax(1, card.height() - labelHeight - 8));
         const QImage preview = m_model->stylePreview(index.row(), previewSize);
         painter->drawImage(card.topLeft() + QPoint(4, 4), preview);
-        auto *style = m_manager() ? m_manager()->paragraphStyle(index.internalId()) : nullptr;
         if (style) {
             painter->setFont(option.font);
             painter->setPen(Qt::black);
@@ -175,7 +208,6 @@ public:
             painter->drawText(label, Qt::AlignCenter,
                               option.fontMetrics.elidedText(style->name(), Qt::ElideRight, label.width()));
         }
-        const bool active = option.state & (QStyle::State_Selected | QStyle::State_HasFocus);
         painter->setPen(QPen(option.palette.color(active ? QPalette::Highlight : QPalette::Midlight), active ? 2 : 1));
         painter->drawRect(card.adjusted(1, 1, -1, -1));
         painter->restore();
@@ -261,6 +293,7 @@ QWidget *SimpleParagraphWidget::configureRibbon(bool includeStyles)
     widget.moreOptions->setAccessibleName(i18n("Paragraph dialog"));
     widget.gridLayout->addWidget(widget.moreOptions, 1, 5);
     if (QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+        setProperty("ribbonFillHeight", true);
         for (QToolButton *button : topRow + bottomRow + QList<QToolButton *>{lineSpacing}) {
             KoRibbonLayout::configureHomeButton(button);
         }
@@ -282,6 +315,7 @@ QWidget *SimpleParagraphWidget::configureRibbon(bool includeStyles)
                 widget.gridLayout->addWidget(marks, 0, 5);
                 break;
             }
+            installWordsHomeFormatting(this, widget.gridLayout);
         });
     }
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
@@ -295,6 +329,20 @@ QWidget *SimpleParagraphWidget::configureRibbon(bool includeStyles)
     styles->setObjectName(QStringLiteral("ribbonStylesGroup"));
     styles->setWindowTitle(i18n("Styles"));
     styles->setProperty("ribbonGroupOrder", 40);
+    const QPointer<SimpleParagraphWidget> paragraph = this;
+    if (QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)
+        && installWordsHomeStyles(styles, m_stylesModel, [paragraph] { return paragraph ? paragraph->m_styleManager : nullptr; },
+                                  [paragraph](const QModelIndex &index) {
+                                      if (paragraph) {
+                                          paragraph->styleSelected(index);
+                                      }
+                                  },
+                                  m_tool->action("format_stylist"))) {
+        styles->setProperty("ribbonExpandingGroup", true);
+        m_quickStyles = styles;
+        setWordsHomeSelectedStyle(styles, m_currentBlockFormat.intProperty(KoParagraphStyle::StyleId));
+        return styles;
+    }
     auto *layout = new QHBoxLayout(styles);
     layout->setContentsMargins(2, 0, 2, 0);
     layout->setSpacing(2);
@@ -314,21 +362,37 @@ QWidget *SimpleParagraphWidget::configureRibbon(bool includeStyles)
     galleryOption.initFrom(m_ribbonGallery);
     const QSize card = m_ribbonGallery->itemDelegate()->sizeHint(galleryOption, QModelIndex());
     const bool words = QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive);
-    m_ribbonGallery->setFixedSize(card.width() * (words ? 1 : 3) + 4, card.height() + 4);
+    if (words) {
+        styles->setProperty("ribbonExpandingGroup", true);
+        m_ribbonGallery->setFrameShape(QFrame::NoFrame);
+        m_ribbonGallery->setMouseTracking(true);
+        m_ribbonGallery->setMinimumWidth(card.width() * 2);
+        m_ribbonGallery->setMaximumWidth(card.width() * 4);
+        m_ribbonGallery->setFixedHeight(card.height() + 4);
+        m_ribbonGallery->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    } else {
+        m_ribbonGallery->setFixedSize(card.width() * 3 + 4, card.height() + 4);
+    }
     connect(m_ribbonGallery, &QListView::clicked, this, QOverload<const QModelIndex &>::of(&SimpleParagraphWidget::styleSelected));
     connect(m_ribbonGallery, &QListView::activated, this, QOverload<const QModelIndex &>::of(&SimpleParagraphWidget::styleSelected));
-    layout->addWidget(m_ribbonGallery);
+    layout->addWidget(m_ribbonGallery, words ? 1 : 0);
 
     auto *controls = new QVBoxLayout;
     controls->setSpacing(0);
     for (bool forward : {false, true}) {
-        if (words) {
-            continue;
-        }
         auto *scroll = new QToolButton(styles);
-        scroll->setArrowType(forward ? Qt::DownArrow : Qt::UpArrow);
+        scroll->setArrowType(words ? (forward ? Qt::RightArrow : Qt::LeftArrow) : (forward ? Qt::DownArrow : Qt::UpArrow));
         scroll->setAccessibleName(forward ? i18n("Next styles") : i18n("Previous styles"));
         scroll->setToolTip(scroll->accessibleName());
+        if (words) {
+            auto *bar = m_ribbonGallery->horizontalScrollBar();
+            const auto sync = [bar, scroll, forward] {
+                scroll->setEnabled(forward ? bar->value() < bar->maximum() : bar->value() > bar->minimum());
+            };
+            connect(bar, &QScrollBar::rangeChanged, scroll, sync);
+            connect(bar, &QScrollBar::valueChanged, scroll, sync);
+            sync();
+        }
         connect(scroll, &QToolButton::clicked, this, [this, forward] {
             QScrollBar *bar = m_ribbonGallery->horizontalScrollBar();
             bar->setValue(bar->value() + (forward ? 1 : -1) * m_ribbonGallery->viewport()->width());
@@ -650,6 +714,7 @@ void SimpleParagraphWidget::setCurrentFormat(const QTextBlockFormat &format)
     m_currentBlockFormat = format;
 
     int id = m_currentBlockFormat.intProperty(KoParagraphStyle::StyleId);
+    setWordsHomeSelectedStyle(m_quickStyles, id);
     KoParagraphStyle *style(m_styleManager->paragraphStyle(id));
     if (m_ribbonGallery && style) {
         m_ribbonGallery->setCurrentIndex(m_stylesModel->indexOf(style));

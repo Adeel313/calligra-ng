@@ -39,6 +39,7 @@ public:
 
     /// reimplemented
     void mousePressEvent(KoPointerEvent *event) override;
+    bool wantsMousePressAt(const QPointF &documentPoint) const override;
 
     /// reimplemented
     void mouseDoubleClickEvent(KoPointerEvent *event) override;
@@ -104,6 +105,8 @@ protected:
 private:
     QRectF equationFrame(const KoViewConverter &converter) const;
     QRectF equationHandle(const KoViewConverter &converter) const;
+    bool canDropEquationAt(const QPointF &documentPoint) const;
+    void moveEquation(const QPointF &documentPoint);
 
     /// Repaint the cursor and selection
     void repaintCursor();
@@ -127,7 +130,10 @@ private:
     /// The FormulaEditor the tool uses to move around in the formula
     FormulaEditor *m_formulaEditor;
     QRectF m_lastDecorationBounds;
+    QPointF m_handlePressPosition;
+    QPointF m_handlePressDocumentPoint;
     bool m_handlePressed = false;
+    bool m_draggingEquation = false;
 
     QList<FormulaEditor *> m_cursorList;
 

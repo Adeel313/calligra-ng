@@ -19,11 +19,19 @@
 #include "RowElement.h"
 #include "TokenElement.h"
 
+#include <commands/ChangeAnchorPropertiesCommand.h>
 #include <KoCanvasBase.h>
 #include <KoIcon.h>
 #include <KoPointerEvent.h>
 #include <KoSelection.h>
 #include <KoShapeController.h>
+#include <KoShapeAnchor.h>
+#include <KoShapeContainer.h>
+#include <KoAnchorInlineObject.h>
+#include <KoInlineTextObjectManager.h>
+#include <KoTextDocument.h>
+#include <KoTextEditor.h>
+#include <KoTextShapeData.h>
 #include <KoViewConverter.h>
 
 #include <KLocalizedString>
@@ -35,6 +43,8 @@
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QPainter>
+#include <QTextCursor>
+#include <QTextDocument>
 
 #include "FormulaCommand.h"
 #include "FormulaCommandUpdate.h"
@@ -147,6 +157,7 @@ void KoFormulaTool::deactivate()
     }
     m_lastDecorationBounds = QRectF();
     m_handlePressed = false;
+    m_draggingEquation = false;
     m_formulaShape->setEditing(false);
     m_formulaShape = nullptr;
 }
@@ -232,9 +243,12 @@ void KoFormulaTool::repaintCursor()
 
 void KoFormulaTool::mousePressEvent(KoPointerEvent *event)
 {
-    const QPointF local = m_formulaShape->absoluteTransformation(nullptr).inverted().map(event->point);
+    const QPointF local = m_formulaShape->documentToShape(event->point);
     m_handlePressed = event->button() == Qt::LeftButton && equationHandle(*canvas()->viewConverter()).contains(local);
     if (m_handlePressed) {
+        m_handlePressPosition = event->globalPosition();
+        m_handlePressDocumentPoint = event->point;
+        m_draggingEquation = false;
         m_formulaEditor->cursor().selectElement(m_formulaShape->formulaData()->formulaElement());
         repaintCursor();
         event->accept();
@@ -255,6 +269,81 @@ void KoFormulaTool::mousePressEvent(KoPointerEvent *event)
 
     repaintCursor();
     event->accept();
+}
+
+bool KoFormulaTool::wantsMousePressAt(const QPointF &documentPoint) const
+{
+    if (!m_formulaShape) {
+        return false;
+    }
+    const QPointF local = m_formulaShape->documentToShape(documentPoint);
+    return QRectF(QPointF(), m_formulaShape->size()).contains(local) || equationHandle(*canvas()->viewConverter()).contains(local);
+}
+
+bool KoFormulaTool::canDropEquationAt(const QPointF &documentPoint) const
+{
+    const KoShapeAnchor *anchor = m_formulaShape->anchor();
+    const KoShapeContainer *frame = m_formulaShape->parent();
+    const auto *textData = frame ? qobject_cast<const KoTextShapeData *>(frame->userData()) : nullptr;
+    return anchor && anchor->textLocation() && anchor->textLocation()->document() && textData
+        && textData->document() == anchor->textLocation()->document()
+        && QRectF(QPointF(), frame->size()).contains(frame->documentToShape(documentPoint));
+}
+
+void KoFormulaTool::moveEquation(const QPointF &documentPoint)
+{
+    if (!canDropEquationAt(documentPoint)) {
+        return;
+    }
+    KoShapeAnchor *anchor = m_formulaShape->anchor();
+    KoShapeContainer *frame = m_formulaShape->parent();
+    auto *textData = qobject_cast<KoTextShapeData *>(frame->userData());
+    KoTextDocument textDocument(textData->document());
+    KoTextEditor *editor = textDocument.textEditor();
+    const int anchorPosition = anchor->textLocation()->position();
+    if (!editor || anchorPosition < 0 || anchorPosition >= editor->document()->characterCount()) {
+        return;
+    }
+    const bool wasInline = anchor->anchorType() == KoShapeAnchor::AnchorAsCharacter;
+    if (wasInline) {
+        const auto *location = dynamic_cast<const KoAnchorInlineObject *>(anchor->textLocation());
+        KoInlineTextObjectManager *manager = textDocument.inlineTextObjectManager();
+        QTextCursor source(editor->document());
+        source.setPosition(anchorPosition);
+        source.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+        if (!location || !manager || !textDocument.textRangeManager() || source.selectedText() != QString(QChar::ObjectReplacementCharacter)
+            || manager->inlineTextObject(source.charFormat()) != location) {
+            return;
+        }
+    }
+
+    const int previousAnchor = editor->anchor();
+    const int previousPosition = editor->position();
+    editor->setPosition(anchorPosition);
+    if (wasInline) {
+        editor->setPosition(anchorPosition + 1, QTextCursor::KeepAnchor);
+    }
+    if (!editor->isEditProtected(false)) {
+        const QPointF topLeft = m_formulaShape->shapeToDocument(QPointF()) + documentPoint - m_handlePressDocumentPoint;
+        KoShapeAnchor placement(nullptr);
+        placement.setAnchorType(wasInline ? KoShapeAnchor::AnchorToCharacter : anchor->anchorType());
+        placement.setHorizontalRel(KoShapeAnchor::HFrame);
+        placement.setVerticalRel(KoShapeAnchor::VFrame);
+        placement.setHorizontalPos(KoShapeAnchor::HFromLeft);
+        placement.setVerticalPos(KoShapeAnchor::VFromTop);
+        placement.setOffset(topLeft - frame->shapeToDocument(QRectF(QPointF(), frame->size())).topLeft());
+
+        QTextCursor savedCursor(editor->document());
+        savedCursor.setPosition(previousAnchor);
+        savedCursor.setPosition(previousPosition, QTextCursor::KeepAnchor);
+        editor->setPosition(anchorPosition);
+        editor->addCommand(new ChangeAnchorPropertiesCommand(anchor, placement, frame, nullptr));
+        editor->setPosition(savedCursor.anchor());
+        editor->setPosition(savedCursor.position(), QTextCursor::KeepAnchor);
+    } else {
+        editor->setPosition(previousAnchor);
+        editor->setPosition(previousPosition, QTextCursor::KeepAnchor);
+    }
 }
 
 void KoFormulaTool::mouseDoubleClickEvent(KoPointerEvent *event)
@@ -283,8 +372,31 @@ void KoFormulaTool::mouseDoubleClickEvent(KoPointerEvent *event)
 
 void KoFormulaTool::mouseMoveEvent(KoPointerEvent *event)
 {
+    if (!m_formulaShape) {
+        return;
+    }
+    if (event->buttons() == Qt::NoButton) {
+        const QPointF local = m_formulaShape->documentToShape(event->point);
+        const bool overHandle = equationHandle(*canvas()->viewConverter()).contains(local);
+        const Qt::CursorShape cursor = overHandle ? Qt::PointingHandCursor : Qt::IBeamCursor;
+        if (this->cursor().shape() != cursor) {
+            useCursor(cursor);
+        }
+        return;
+    }
     //     Q_UNUSED( event )
-    if (!(event->buttons() & Qt::LeftButton) || m_handlePressed) {
+    if (!(event->buttons() & Qt::LeftButton)) {
+        return;
+    }
+    if (m_handlePressed) {
+        m_draggingEquation |= (event->globalPosition() - m_handlePressPosition).manhattanLength() >= QApplication::startDragDistance();
+        if (m_draggingEquation) {
+            const Qt::CursorShape cursor = canDropEquationAt(event->point) ? Qt::DragMoveCursor : Qt::ForbiddenCursor;
+            if (this->cursor().shape() != cursor) {
+                useCursor(cursor);
+            }
+        }
+        event->accept();
         return;
     }
     // Check if the event is valid means inside the shape
@@ -306,6 +418,12 @@ void KoFormulaTool::mouseReleaseEvent(KoPointerEvent *event)
 {
     if (m_handlePressed && event->button() == Qt::LeftButton) {
         m_handlePressed = false;
+        if (m_draggingEquation) {
+            m_draggingEquation = false;
+            moveEquation(event->point);
+        }
+        const QPointF local = m_formulaShape->documentToShape(event->point);
+        useCursor(equationHandle(*canvas()->viewConverter()).contains(local) ? Qt::PointingHandCursor : Qt::IBeamCursor);
         event->accept();
     }
 }

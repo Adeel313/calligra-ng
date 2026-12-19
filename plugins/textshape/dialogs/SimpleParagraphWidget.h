@@ -92,6 +92,7 @@ private:
     DockerStylesComboModel *m_sortedStylesModel;
     StylesDelegate *m_stylesDelegate;
     QPointer<QListView> m_ribbonGallery;
+    QPointer<QWidget> m_quickStyles;
 };
 
 #endif

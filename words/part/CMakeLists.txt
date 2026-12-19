@@ -1,5 +1,7 @@
 project(wordspart)
 
+find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED COMPONENTS QuickWidgets)
+
 #TODO port to textlayout-rework
 if(BUILD_TESTING)
     add_subdirectory( tests )
@@ -20,6 +22,7 @@ set(wordsprivate_LIB_SRCS
     KWDocument.cpp
     KWDocumentStatistics.cpp
     KWGui.cpp
+    KWQuickRibbon.cpp
     KWView.cpp
     KWPart.cpp
     KWPage.cpp
@@ -125,6 +128,11 @@ if( SHOULD_BUILD_FEATURE_RDF )
 endif()
 
 add_library(wordsprivate SHARED ${wordsprivate_LIB_SRCS})
+qt_add_resources(wordsprivate words_home_ribbon
+    PREFIX "/calligra/words"
+    FILES widgets/HomeCommands.qml widgets/RibbonControl.qml widgets/RibbonGallery.qml widgets/RibbonToolTip.qml
+          widgets/LayoutPresets.qml widgets/LayoutSpacing.qml
+)
 generate_export_header(wordsprivate
     BASE_NAME words
     EXPORT_FILE_NAME words_generated_export.h
@@ -139,6 +147,7 @@ target_link_libraries(wordsprivate
         KF6::IconThemes
         KF6::Completion
         Qt6::Network
+        Qt6::QuickWidgets
 )
 if( SHOULD_BUILD_FEATURE_RDF )
     target_link_libraries(wordsprivate

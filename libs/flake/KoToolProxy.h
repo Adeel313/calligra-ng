@@ -82,6 +82,8 @@ public:
     void mouseMoveEvent(QMouseEvent *event, const QPointF &point);
     void mouseMoveEvent(KoPointerEvent *event);
 
+    bool wantsMousePressAt(const QPointF &documentPoint) const;
+
     /// Forwarded to the current KoToolBase
     void mouseReleaseEvent(QMouseEvent *event, const QPointF &point);
     void mouseReleaseEvent(KoPointerEvent *event);

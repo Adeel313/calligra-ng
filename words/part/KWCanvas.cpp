@@ -145,7 +145,7 @@ void KWCanvas::contextMenuEvent(QContextMenuEvent *e)
 void KWCanvas::mouseMoveEvent(QMouseEvent *e)
 {
     m_view->viewMouseMoveEvent(e);
-    m_toolProxy->mouseMoveEvent(e, m_viewMode->viewToDocument(e->position().toPoint() + m_documentOffset, m_viewConverter));
+    m_toolProxy->mouseMoveEvent(e, viewToDocument(e->position() + m_documentOffset));
 }
 
 KoShape *KWCanvas::groupedObjectAt(const QPointF &point, KoShape *topShape, bool ignorePageText)
@@ -193,6 +193,10 @@ void KWCanvas::mousePressEvent(QMouseEvent *e)
     const QPointF documentPoint = viewToDocument(e->position() + m_documentOffset);
     if (e->button() == Qt::LeftButton) {
         m_headerFooterClick = false;
+        if (m_toolProxy->wantsMousePressAt(documentPoint)) {
+            m_toolProxy->mousePressEvent(e, documentPoint);
+            return;
+        }
         KoShape *hitShape = shapeManager()->shapeAt(documentPoint, KoFlake::ShapeOnTop);
         const auto selectedShapes = shapeManager()->selection()->selectedShapes(KoFlake::TopLevelSelection);
         const bool objectSelected = std::any_of(selectedShapes.cbegin(), selectedShapes.cend(), [](KoShape *shape) {
@@ -372,6 +376,10 @@ bool KWCanvas::editTextBox(KoShape *shape)
 void KWCanvas::mouseDoubleClickEvent(QMouseEvent *e)
 {
     const QPointF documentPoint = viewToDocument(e->position() + m_documentOffset);
+    if (e->button() == Qt::LeftButton && m_toolProxy->wantsMousePressAt(documentPoint)) {
+        m_toolProxy->mouseDoubleClickEvent(e, documentPoint);
+        return;
+    }
     if (e->button() == Qt::LeftButton && !(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier))) {
         if (editTextBox(textBoxAt(documentPoint))) {
             m_toolProxy->mouseDoubleClickEvent(e, documentPoint);

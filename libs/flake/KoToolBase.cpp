@@ -124,6 +124,11 @@ bool KoToolBase::wantsAutoScroll() const
     return true;
 }
 
+bool KoToolBase::wantsMousePressAt(const QPointF &) const
+{
+    return false;
+}
+
 void KoToolBase::mouseDoubleClickEvent(KoPointerEvent *event)
 {
     event->ignore();

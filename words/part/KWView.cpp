@@ -706,6 +706,7 @@ void KWView::setupActions()
     connect(mailMergeEdit, &QAction::triggered, this, &KWView::mailMergeEditRecipients);
 
     m_mailMergeFieldMenu = new KActionMenu(koIcon("insert-text"), i18n("Insert Merge Field"), this);
+    m_mailMergeFieldMenu->setProperty("ribbonMenuOnly", true);
     actionCollection()->addAction("mailmerge_insert_field", m_mailMergeFieldMenu);
     m_mailMergeFieldMenu->setToolTip(i18n("Insert a merge field that shows a recipient value"));
     connect(m_mailMergeFieldMenu->menu(), &QMenu::triggered, this, &KWView::mailMergeInsertField);

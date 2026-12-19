@@ -7,6 +7,13 @@
  */
 
 #include "KWGui.h"
+#include "KWQuickRibbon.h"
+
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickImageProvider>
+#include <QQuickItem>
+#include <QQuickWidget>
 #include "KWCanvas.h"
 #include "KWDocument.h"
 #include "KWPage.h"
@@ -107,6 +114,8 @@
 #include <QTransform>
 #include <QVector>
 
+
+
 #include <functional>
 #include <memory>
 #include <algorithm>
@@ -151,7 +160,7 @@ namespace
 {
 /// A ribbon group: a title plus the actions to show in it (action name, button label).
 struct RibbonGroup {
-    enum Layout { LargeButtons, LargeAndStacked, Stacked, CompactStacked, SingleColumn, CheckBoxes, PreviewNavigation, ZoomButtons };
+    enum Layout { LargeButtons, LargeAndStacked, Stacked, CompactStacked, IconStacked, Clipboard, CheckBoxes, PreviewNavigation, ZoomButtons };
     QString title;
     QList<QPair<QString, QString>> actions;
     Layout layout = LargeButtons;
@@ -260,9 +269,9 @@ static QWidget *createStyleGallery(KWDocument *document, KWCanvas *canvas, QWidg
     gallery->setFrameShape(QFrame::NoFrame);
     gallery->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     gallery->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    gallery->setIconSize(QSize(72, 40));
-    gallery->setGridSize(QSize(88, 62));
-    gallery->setFixedHeight(66);
+    gallery->setIconSize(QSize(72, 36));
+    gallery->setGridSize(QSize(88, 58));
+    gallery->setFixedHeight(62);
     // The strip of styles takes the width the group does not need for its
     // buttons, so that the tab is filled instead of ending in empty space.
     gallery->setMinimumWidth(320);
@@ -343,6 +352,7 @@ static QWidget *createStyleGallery(KWDocument *document, KWCanvas *canvas, QWidg
 // Tool activation replaces identically named actions in the view's action
 // collection. A ribbon button must follow that replacement, rather than keep
 // a disabled action from the tool that happened to be active during startup.
+
 class RibbonActionButton final : public QToolButton
 {
 public:
@@ -350,8 +360,8 @@ public:
         : QToolButton(parent), m_name(name), m_label(label), m_findAction(findAction)
     {
         bindAction();
-        if (defaultAction() && qobject_cast<KoToolBase *>(defaultAction()->parent())) {
-            connect(KoToolManager::instance(), &KoToolManager::changedTool, this, [this] { bindAction(); });
+        if (this->defaultAction() && qobject_cast<KoToolBase *>(this->defaultAction()->parent())) {
+            QObject::connect(KoToolManager::instance(), &KoToolManager::changedTool, this, [this] { bindAction(); });
         }
     }
 
@@ -364,9 +374,9 @@ private:
             return;
         }
         if (action != defaultAction()) {
-            disconnect(m_presentationConnection);
+            QObject::disconnect(m_presentationConnection);
             setDefaultAction(action);
-            m_presentationConnection = connect(action, &QAction::changed, this, [this] { updatePresentation(); });
+            m_presentationConnection = QObject::connect(action, &QAction::changed, this, [this] { updatePresentation(); });
         }
         updatePresentation();
     }
@@ -581,6 +591,7 @@ static void populateRibbonGroups(QWidget *page,
         buttonLayout->setAlignment(Qt::AlignTop);
         buttonLayout->setHorizontalSpacing(4);
         buttonLayout->setVerticalSpacing(1);
+        const int rows = groupInfo.layout == RibbonGroup::CheckBoxes || groupInfo.layout == RibbonGroup::ZoomButtons ? 3 : 2;
 
         int buttonIndex = 0;
         for (const auto &[actionName, label] : groupInfo.actions) {
@@ -599,15 +610,18 @@ static void populateRibbonGroups(QWidget *page,
                     check->setChecked(action->isChecked());
                     check->setEnabled(action->isEnabled());
                 });
-                buttonLayout->addWidget(check, buttonIndex % 2, buttonIndex / 2);
+                buttonLayout->addWidget(check, buttonIndex % rows, buttonIndex / rows);
                 ++buttonIndex;
                 continue;
             }
             const QString displayLabel = actionName == QLatin1String("edit_select_all") ? i18n("Select all") : label;
             auto *button = new RibbonActionButton(actionName, displayLabel, findAction, buttons);
             button->setObjectName(actionName + QStringLiteral("RibbonButton"));
+            const bool clipboard = groupInfo.layout == RibbonGroup::Clipboard;
+            const bool navigation = groupInfo.layout == RibbonGroup::PreviewNavigation;
+            const bool iconStack = groupInfo.layout == RibbonGroup::IconStacked;
             const bool compactStack = groupInfo.layout == RibbonGroup::CompactStacked;
-            if (compactStack || page->objectName() == QLatin1String("insertRibbonPage")) {
+            if (compactStack || clipboard || navigation || iconStack || page->objectName() == QLatin1String("insertRibbonPage")) {
                 QIcon icon = KoRibbonIcons::forCommand(actionName);
                 if (compactStack && actionName == QLatin1String("convert-to-path")) {
                     icon = QIcon::fromTheme(QStringLiteral("format-convert-to-path"), icon);
@@ -632,10 +646,9 @@ static void populateRibbonGroups(QWidget *page,
                 button->setIcon(QIcon::fromTheme(commandIcons.value(actionName, QStringLiteral("document-edit"))));
                 button->setProperty("ribbonFallbackIcon", button->icon());
             }
-            // A single prominent command beside compact stacks of three
-            // mirrors Office's groups without making every action oversized.
-            const int largeCount = groupInfo.layout == RibbonGroup::ZoomButtons ? 3
-                : ((groupInfo.layout == RibbonGroup::LargeAndStacked || groupInfo.layout == RibbonGroup::PreviewNavigation) ? 1 : 0);
+            // Primary commands span the rows beside the compact commands.
+            const int largeCount = groupInfo.layout == RibbonGroup::ZoomButtons ? 2
+                : ((groupInfo.layout == RibbonGroup::LargeAndStacked || navigation || clipboard) ? 1 : 0);
             const bool large = groupInfo.layout == RibbonGroup::LargeButtons || buttonIndex < largeCount;
             if (action->menu()) {
                 button->setPopupMode(actionName == QLatin1String("add_shape") || action->property("ribbonMenuOnly").toBool()
@@ -644,20 +657,21 @@ static void populateRibbonGroups(QWidget *page,
             if (iconSize.isValid()) {
                 button->setProperty("ribbonPreferredIconSize", iconSize);
             }
-            KoRibbonLayout::configureButton(button, large ? Qt::ToolButtonTextUnderIcon : Qt::ToolButtonTextBesideIcon, compactStack);
-            const int compactIndex = buttonIndex - largeCount;
+            const bool iconOnly = !large && (clipboard || iconStack) && !button->icon().isNull();
+            const auto presentation = large ? Qt::ToolButtonTextUnderIcon
+                                           : (iconOnly ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+            KoRibbonLayout::configureButton(button, presentation, true);
             if (large) {
-                buttonLayout->addWidget(button, 0, buttonIndex, 2, 1, Qt::AlignTop);
-            } else if (groupInfo.layout == RibbonGroup::SingleColumn) {
-                // A narrow band like Word's Editing group: one compact command
-                // per row, with the rarer commands inside their drop-downs.
-                buttonLayout->addWidget(button, buttonIndex, 0, Qt::AlignLeft);
-            } else if (groupInfo.layout == RibbonGroup::PreviewNavigation) {
-                KoRibbonLayout::configureButton(button, Qt::ToolButtonIconOnly);
-                button->setAccessibleName(label);
-                buttonLayout->addWidget(button, 1, compactIndex + 1);
+                if (clipboard) {
+                    button->setObjectName(QStringLiteral("wordsPasteButton"));
+                    button->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
+                }
+                buttonLayout->addWidget(button, 0, buttonIndex, rows, 1, Qt::AlignTop);
             } else {
-                buttonLayout->addWidget(button, compactIndex % 2, compactIndex / 2 + largeCount, Qt::AlignLeft);
+                const int compactIndex = buttonIndex - largeCount;
+                const int row = navigation ? compactIndex / 2 : compactIndex % rows;
+                const int column = navigation ? compactIndex % 2 : compactIndex / rows;
+                buttonLayout->addWidget(button, row, largeCount + column, Qt::AlignLeft | Qt::AlignTop);
             }
             ++buttonIndex;
         }
@@ -828,17 +842,12 @@ static void buildDesignRibbonPage(QWidget *page, const ActionFinder &findAction,
     auto *themesLayout = new QVBoxLayout(themesContent);
     themesLayout->setContentsMargins(0, 0, 0, 0);
     themesLayout->setSpacing(0);
-    themesLayout->addStretch();
     auto *themesButton = new QToolButton(themesContent);
     themesButton->setText(i18n("Themes"));
     themesButton->setIcon(designIcon(DesignIcon::Theme));
-    themesButton->setIconSize(QSize(32, 32));
-    themesButton->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-    themesButton->setMinimumSize(64, 72);
-    themesButton->setAutoRaise(true);
+    KoRibbonLayout::configureButton(themesButton, Qt::ToolButtonTextUnderIcon, true);
     themesButton->setToolTip(i18n("Change the styles, colours and fonts of the document"));
-    themesLayout->addWidget(themesButton, 0, Qt::AlignHCenter);
-    themesLayout->addStretch();
+    themesLayout->addWidget(themesButton, 0, Qt::AlignTop | Qt::AlignHCenter);
     bindDesignButton(themesButton, QStringLiteral("format_stylist"), findAction);
     addGroup(themesGroup, true, 0);
 
@@ -849,38 +858,25 @@ static void buildDesignRibbonPage(QWidget *page, const ActionFinder &findAction,
     auto *formattingLayout = new QHBoxLayout(formattingContent);
     formattingLayout->setContentsMargins(0, 0, 0, 0);
     formattingLayout->setSpacing(6);
-    formattingLayout->addWidget(styleGallery, 1);
+    formattingLayout->addWidget(styleGallery, 1, Qt::AlignTop);
 
     const auto addMediumButton = [&](const QString &actionName, const QString &text, const QIcon &icon) {
         auto *button = new QToolButton(formattingContent);
         button->setText(text);
         button->setIcon(icon);
-        button->setIconSize(QSize(28, 28));
-        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        button->setMinimumSize(54, 62);
-        button->setAutoRaise(true);
-        formattingLayout->addWidget(button, 0, Qt::AlignVCenter);
+        KoRibbonLayout::configureButton(button, Qt::ToolButtonTextUnderIcon, true);
+        formattingLayout->addWidget(button, 0, Qt::AlignTop);
         bindDesignButton(button, actionName, findAction);
         return button;
     };
     addMediumButton(QStringLiteral("format_textcolor"), i18n("Colors"), designIcon(DesignIcon::Colors));
     addMediumButton(QStringLiteral("format_font"), i18n("Fonts"), designIcon(DesignIcon::Fonts));
 
-    // The remaining formatting commands sit in a column of small rows beside
-    // the colours and fonts, as they do in an office suite.
-    auto *rows = new QVBoxLayout;
-    rows->setContentsMargins(0, 0, 0, 0);
-    rows->setSpacing(2);
-    rows->addStretch();
     auto *paragraphSpacing = new QToolButton(formattingContent);
     paragraphSpacing->setText(i18n("Paragraph Spacing"));
     paragraphSpacing->setIcon(QIcon::fromTheme(QStringLiteral("format-justify-left")));
-    paragraphSpacing->setIconSize(QSize(16, 16));
-    paragraphSpacing->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    paragraphSpacing->setAutoRaise(true);
-    rows->addWidget(paragraphSpacing, 0, Qt::AlignLeft);
-    rows->addStretch();
-    formattingLayout->addLayout(rows);
+    KoRibbonLayout::configureButton(paragraphSpacing, Qt::ToolButtonTextBesideIcon, true);
+    formattingLayout->addWidget(paragraphSpacing, 0, Qt::AlignTop);
     bindDesignButton(paragraphSpacing, QStringLiteral("format_paragraph"), findAction);
     addGroup(formattingGroup, false, 1);
 
@@ -899,11 +895,8 @@ static void buildDesignRibbonPage(QWidget *page, const ActionFinder &findAction,
         auto *button = new QToolButton(backgroundContent);
         button->setText(text);
         button->setIcon(KoRibbonIcons::forCommand(actionName));
-        button->setIconSize(QSize(32, 32));
-        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        button->setMinimumSize(64, 72);
-        button->setAutoRaise(true);
-        backgroundLayout->addWidget(button);
+        KoRibbonLayout::configureButton(button, Qt::ToolButtonTextUnderIcon, true);
+        backgroundLayout->addWidget(button, 0, Qt::AlignTop);
         bindDesignButton(button, actionName, findAction);
     }
     addGroup(backgroundGroup, false, 0);
@@ -938,6 +931,103 @@ static void populateRibbonGroupsLater(QWidget *page,
         populateRibbonGroupsLater(page, groups, findAction, showGroupTitles, attemptsLeft - 1);
     });
 }
+
+class HomeCommandIcons final : public QQuickImageProvider
+{
+public:
+    explicit HomeCommandIcons(QHash<QString, QIcon> icons)
+        : QQuickImageProvider(QQuickImageProvider::Pixmap)
+        , m_icons(std::move(icons))
+    {
+    }
+
+    QPixmap requestPixmap(const QString &id, QSize *size, const QSize &requestedSize) override
+    {
+        const QPixmap pixmap = m_icons.value(id).pixmap(requestedSize.isValid() ? requestedSize : QSize(24, 24));
+        if (size) {
+            *size = pixmap.size();
+        }
+        return pixmap;
+    }
+
+private:
+    QHash<QString, QIcon> m_icons;
+};
+
+static void populateQuickHomeGroup(QWidget *page, const RibbonGroup &group, const ActionFinder &findAction, int attempts)
+{
+    if (attempts > 1 && std::any_of(group.actions.cbegin(), group.actions.cend(), [&findAction](const auto &command) {
+            return !findAction(command.first);
+        })) {
+        QTimer::singleShot(100, page, [page, group, findAction, attempts] {
+            populateQuickHomeGroup(page, group, findAction, attempts - 1);
+        });
+        return;
+    }
+    QVariantList commands;
+    QHash<QString, QIcon> icons;
+    const bool clipboard = group.layout == RibbonGroup::Clipboard;
+    int compactIndex = 0;
+    for (const auto &[name, label] : group.actions) {
+        QAction *action = findAction(name);
+        if (!action) {
+            continue;
+        }
+        QIcon icon = KoRibbonIcons::forCommand(name);
+        if (icon.isNull()) {
+            icon = action->icon();
+        }
+        if (!icon.isNull()) {
+            icons.insert(name, icon);
+        }
+        QAction *menuAction = nullptr;
+        if (QMenu *menu = action->menu()) {
+            menuAction = new QAction(page);
+            QObject::connect(menuAction, &QAction::triggered, menu, [page, menu] {
+                menu->popup(page->mapToGlobal(QPoint(0, page->height())));
+            });
+        }
+        const bool large = clipboard && name == QLatin1String("edit_paste");
+        commands.append(QVariantMap{
+            {QStringLiteral("command"), QVariant::fromValue(action)},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("iconUrl"), icon.isNull() ? QString() : QStringLiteral("image://commands/") + name},
+            {QStringLiteral("large"), large},
+            {QStringLiteral("row"), large ? 0 : compactIndex % 2},
+            {QStringLiteral("column"), large ? 0 : compactIndex / 2 + (clipboard ? 1 : 0)},
+            {QStringLiteral("showLabel"), icon.isNull() || !clipboard},
+            {QStringLiteral("menuCommand"), QVariant::fromValue(menuAction)},
+        });
+        if (!large) {
+            ++compactIndex;
+        }
+    }
+
+    auto *quick = new QQuickWidget(page);
+    quick->setResizeMode(QQuickWidget::SizeRootObjectToView);
+    quick->setClearColor(page->palette().color(QPalette::Window));
+    quick->engine()->addImageProvider(QStringLiteral("commands"), new HomeCommandIcons(std::move(icons)));
+    quick->rootContext()->setContextProperty(QStringLiteral("homeCommands"), commands);
+    quick->setSource(QUrl(QStringLiteral("qrc:/calligra/words/widgets/HomeCommands.qml")));
+    if (quick->status() != QQuickWidget::Ready) {
+        delete quick;
+        populateRibbonGroups(page, {group}, findAction, false);
+        return;
+    }
+    auto *root = quick->rootObject();
+    const auto resize = [quick, root] {
+        quick->setFixedWidth(qCeil(root->implicitWidth()));
+        quick->setMinimumHeight(qCeil(root->implicitHeight()));
+    };
+    QObject::connect(root, &QQuickItem::implicitWidthChanged, quick, resize);
+    QObject::connect(root, &QQuickItem::implicitHeightChanged, quick, resize);
+    resize();
+    quick->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+    auto *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(quick);
+}
+
 
 static QAction *findFileAction(KoMainWindow *mainWindow, KActionCollection *viewActions, const QString &name)
 {
@@ -1206,30 +1296,6 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
                 action->trigger();
             }
         });
-        const auto addHomeGroup = [&modeBoxFactory, &findRibbonAction](const QString &title, const QList<QPair<QString, QString>> &actions, int order, RibbonGroup::Layout layout) {
-            auto *groupWidget = new QWidget;
-            groupWidget->setWindowTitle(title);
-            groupWidget->setProperty("ribbonGroupOrder", order);
-            groupWidget->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-            modeBoxFactory.addWidgetToToolTab(QStringLiteral("TextToolFactory_ID"), groupWidget);
-            populateRibbonGroupsLater(groupWidget, {{title, actions, layout}}, findRibbonAction, false, 20);
-        };
-        addHomeGroup(i18n("Edit"),
-                     {{QStringLiteral("edit_paste"), i18n("Paste")},
-                      {QStringLiteral("edit_cut"), i18n("Cut")},
-                      {QStringLiteral("edit_copy"), i18n("Copy")},
-                      {QStringLiteral("format_painter"), i18n("Format painter")}},
-                     10, RibbonGroup::CompactStacked);
-        addHomeGroup(i18n("Search"),
-                     {{QStringLiteral("edit_find"), i18n("Search")},
-                      {QStringLiteral("edit_replace"), i18n("Replace")},
-                      {QStringLiteral("edit_findnext"), i18n("Search again")},
-                      {QStringLiteral("ribbon_go_to_page"), i18n("Go to")}},
-                     50, RibbonGroup::CompactStacked);
-        addHomeGroup(i18n("Selection"),
-                     {{QStringLiteral("edit_select_all"), i18n("Select all")}},
-                     60, RibbonGroup::LargeButtons);
-
         // Research tools at the end of Home.
         auto *smartLookupAction = new QAction(QIcon::fromTheme(QStringLiteral("search")), i18n("Smart Lookup"), this);
         smartLookupAction->setObjectName(QStringLiteral("ribbon_smart_lookup"));
@@ -1246,14 +1312,27 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
             }
         });
         m_view->actionCollection()->addAction(QStringLiteral("ribbon_smart_lookup"), smartLookupAction);
-        auto *researcherAction = new QAction(QIcon::fromTheme(QStringLiteral("help-about")), i18n("Researcher"), this);
-        researcherAction->setObjectName(QStringLiteral("ribbon_researcher"));
-        researcherAction->setEnabled(false);
-        m_view->actionCollection()->addAction(QStringLiteral("ribbon_researcher"), researcherAction);
-        addHomeGroup(i18n("Research"),
-                     {{QStringLiteral("ribbon_smart_lookup"), i18n("Smart Lookup")},
-                      {QStringLiteral("ribbon_researcher"), i18n("Researcher")}},
-                     90, RibbonGroup::LargeAndStacked);
+        const RibbonGroup clipboard{i18n("Clipboard"),
+                                    {{QStringLiteral("edit_paste"), i18n("Paste")}, {QStringLiteral("edit_cut"), i18n("Cut")},
+                                     {QStringLiteral("edit_copy"), i18n("Copy")}, {QStringLiteral("format_painter"), i18n("Format Painter")}},
+                                    RibbonGroup::Clipboard};
+        const RibbonGroup editing{i18n("Editing"), {{QStringLiteral("ribbon_edit_find"), i18n("Find")},
+                                                   {QStringLiteral("edit_replace"), i18n("Replace")},
+                                                   {QStringLiteral("ribbon_edit_select"), i18n("Select")}}, RibbonGroup::IconStacked};
+        const RibbonGroup research{i18n("Research"), {{QStringLiteral("ribbon_smart_lookup"), i18n("Smart Lookup")}}, RibbonGroup::CompactStacked};
+        const auto homeTool = QStringLiteral("TextToolFactory_ID");
+        const auto addHomeGroup = [&modeBoxFactory, &findRibbonAction, &homeTool](const RibbonGroup &group, int order) {
+            auto *widget = new QWidget;
+            widget->setWindowTitle(group.title);
+            widget->setProperty("ribbonGroupOrder", order);
+            widget->setProperty("ribbonFillHeight", true);
+            widget->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Expanding);
+            modeBoxFactory.addWidgetToToolTab(homeTool, widget);
+            populateQuickHomeGroup(widget, group, findRibbonAction, 20);
+        };
+        addHomeGroup(clipboard, 10);
+        addHomeGroup(editing, 50);
+        addHomeGroup(research, 90);
 
         // Microsoft Office 2026 style ribbon pages: Insert, Draw and Design
         // after Home, Mailings after References, and View and Help at the end.
@@ -1479,10 +1558,11 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
 
         auto *mailingsPage = new QWidget;
         mailingsPage->setObjectName(QStringLiteral("mailingsRibbonPage"));
+        mailingsPage->setProperty("ribbonKeepLabels", true);
         mailingsPage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         modeBoxFactory.addCustomPage(i18n("Mailings"),
                                     QIcon::fromTheme("mail-message-new"),
-                                    i18n("Insert fields, variables and bookmarks"),
+                                    i18n("Choose recipients, insert fields, preview and merge documents"),
                                     mailingsPage,
                                     false,
                                     false,
@@ -1490,11 +1570,13 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
 
         auto *viewPage = new QWidget;
         viewPage->setObjectName(QStringLiteral("viewRibbonPage"));
+        viewPage->setProperty("ribbonKeepLabels", true);
         viewPage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         modeBoxFactory.addCustomPage(i18n("View"), QIcon::fromTheme("view-preview"), i18n("Zoom, rulers, grid and other view options"), viewPage, false, true);
 
         auto *helpPage = new QWidget;
         helpPage->setObjectName(QStringLiteral("helpRibbonPage"));
+        helpPage->setProperty("ribbonKeepLabels", true);
         helpPage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         modeBoxFactory.addCustomPage(i18n("Help"), QIcon::fromTheme("help-contents"), i18n("Documentation, feedback and about"), helpPage, false, true);
 
@@ -1528,13 +1610,6 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         modeBoxFactory.addCustomPage(i18n("Equation"), QIcon::fromTheme("x-shape-formula"),
                                      i18n("Math symbols, structures and LaTeX"), equationPage, false, true);
 
-        QMenuBar *menuBar = m_view->mainWindow()->menuBar();
-        menuBar->setNativeMenuBar(false);
-        menuBar->hide();
-        // XMLGUI can show the menubar again while merging a document's
-        // actions. Keep its commands in the ribbon and Settings menu.
-        menuBar->setFixedHeight(0);
-
         auto *quickAccess = new QToolBar;
         quickAccess->setObjectName(QStringLiteral("ribbonQuickAccess"));
         quickAccess->setMovable(false);
@@ -1543,8 +1618,6 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         quickAccess->setToolButtonStyle(Qt::ToolButtonIconOnly);
         quickAccess->setContentsMargins(2, 0, 2, 0);
         quickAccess->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
-        quickAccess->setStyleSheet(
-            QStringLiteral("#ribbonQuickAccess { color: palette(text); background: transparent; border: 0; border-radius: 4px; spacing: 2px; }"));
         populateQuickAccessLater(quickAccess, m_view->mainWindow(), m_view->actionCollection(), 30);
 
         auto *settingsButton = new QToolButton;
@@ -1586,9 +1659,6 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         searchButton->setDefaultAction(searchAction);
         searchButton->setText(i18n("Search Commands  (Alt+Q)"));
         searchButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        searchButton->setStyleSheet(
-            QStringLiteral("#ribbonSearch { color: palette(text); background: transparent; border: 0; border-radius: 4px; padding: 3px 10px; }"
-                           "#ribbonSearch:hover { background: palette(alternate-base); }"));
 
         // Trailing group: commands help followed by the settings button.
         auto *trailingControls = new QWidget;
@@ -1684,6 +1754,9 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
             }
         }
 
+        if (auto *ribbon = modeBox->findChild<QWidget *>(QStringLiteral("wordsRibbon"))) {
+            installWordsQuickRibbon(ribbon);
+        }
         populateFilePageLater(filePage, m_view->mainWindow(), m_view->actionCollection(), 20);
 
         // Give the ribbon commands the shared, colour-tinted icons. The text
@@ -2150,26 +2223,26 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         QWidget *styleGallery = createStyleGallery(m_view->kwdocument(), m_canvas, designPage);
         buildDesignRibbonPage(designPage, findDesignAction, styleGallery);
 
-        // Microsoft Office 2026 style groups of the Mailings tab.
+        // Arrange the mail merge controls in workflow order.
         const QList<RibbonGroup> mailingsGroups = {
             {i18n("Start Mail Merge"),
-             {{QStringLiteral("mailmerge_select_recipients"), i18n("Select Recipients")},
-              {QStringLiteral("mailmerge_edit_recipients"), i18n("Edit Recipient List")}}, RibbonGroup::LargeAndStacked},
+             {{QStringLiteral("mailmerge_select_recipients"), i18n("Select\nRecipients")},
+              {QStringLiteral("mailmerge_edit_recipients"), i18n("Edit\nRecipient List")}}},
             {i18n("Write & Insert Fields"),
-             {{QStringLiteral("mailmerge_insert_field"), i18n("Insert Merge Field")},
+             {{QStringLiteral("mailmerge_insert_field"), i18n("Insert\nMerge Field")},
               {QStringLiteral("mailmerge_greeting_line"), i18n("Greeting Line")},
               {QStringLiteral("mailmerge_highlight"), i18n("Highlight Fields")}}, RibbonGroup::LargeAndStacked},
             {i18n("Preview Results"),
-             {{QStringLiteral("mailmerge_preview"), i18n("Preview Results")},
+             {{QStringLiteral("mailmerge_preview"), i18n("Preview\nResults")},
               {QStringLiteral("mailmerge_first"), i18n("First")},
               {QStringLiteral("mailmerge_prev"), i18n("Previous")},
               {QStringLiteral("mailmerge_next"), i18n("Next")},
               {QStringLiteral("mailmerge_last"), i18n("Last")}}, RibbonGroup::PreviewNavigation},
-            {i18n("Finish"), {{QStringLiteral("mailmerge_finish"), i18n("Edit Individual Documents")}}},
+            {i18n("Finish & Merge"), {{QStringLiteral("mailmerge_finish"), i18n("Merge\nDocuments")}}},
         };
         populateRibbonGroupsLater(mailingsPage, mailingsGroups, findRibbonAction, true, 20);
 
-        // Microsoft Office 2026 style groups of the View tab.
+        // The View tab uses large view and zoom commands with stacked controls beside them.
         const auto viewActions = std::make_shared<QMap<QString, QAction *>>();
         const auto addViewAction = [this, viewActions](const QString &name, const QString &text, const QString &icon) {
             auto *command = new QAction(QIcon::fromTheme(icon), text, this);
@@ -2217,7 +2290,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
                 sync(handler->zoomMode(), handler->zoom());
             });
         };
-        auto *setZoom = addViewAction(QStringLiteral("ribbon_set_zoom"), i18n("Set\nzoom"), QStringLiteral("zoom-select"));
+        auto *setZoom = addViewAction(QStringLiteral("ribbon_set_zoom"), i18n("Set Zoom"), QStringLiteral("zoom-select"));
         connect(setZoom, &QAction::triggered, this, [this] {
             bool accepted = false;
             const int percent = QInputDialog::getInt(this, i18n("Set Zoom"), i18n("Zoom (%):"),
@@ -2226,7 +2299,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
                 m_view->zoomController()->setZoom(KoZoomMode::ZOOM_CONSTANT, percent / 100.0);
             }
         });
-        addZoom(QStringLiteral("ribbon_actual_size"), i18n("Actual\nsize"), QStringLiteral("zoom-original"), KoZoomMode::ZOOM_CONSTANT, 1.0);
+        addZoom(QStringLiteral("ribbon_actual_size"), i18n("Actual Size"), QStringLiteral("zoom-original"), KoZoomMode::ZOOM_CONSTANT, 1.0);
         addZoom(QStringLiteral("ribbon_fit_width"), i18n("Fit width"), QStringLiteral("zoom-fit-width"), KoZoomMode::ZOOM_WIDTH, 1.0);
         addZoom(QStringLiteral("ribbon_full_page"), i18n("Full page"), QStringLiteral("zoom-fit-best"), KoZoomMode::ZOOM_PAGE, 1.0);
         addZoom(QStringLiteral("ribbon_fit_text"), i18n("Fit margins"), QStringLiteral("zoom-fit-width"), KoZoomMode::ZOOM_TEXT, 1.0);
@@ -2274,47 +2347,61 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         });
         windows->setMenu(windowMenu);
         windows->setProperty("ribbonMenuOnly", true);
-        const ActionFinder findViewAction = [viewActions, findDrawAction](const QString &name) {
+        const ActionFinder findViewAction = [viewActions, findDrawAction, ribbonView](const QString &name) -> QAction * {
+            if (name == QLatin1String("ribbon_navigation_pane") && ribbonView && ribbonView->mainWindow()) {
+                if (auto *navigation = ribbonView->mainWindow()->findChild<QDockWidget *>(QStringLiteral("Navigation"))) {
+                    return navigation->toggleViewAction();
+                }
+            }
             return viewActions->contains(name) ? viewActions->value(name) : findDrawAction(name);
         };
         const QList<RibbonGroup> viewGroups = {
             {i18n("Views"),
-             {{QStringLiteral("view_fullscreen"), i18n("Full Screen")},
-              {QStringLiteral("InteractionTool"), i18n("Select Objects")}}, RibbonGroup::LargeAndStacked},
+             {{QStringLiteral("file_print_preview"), i18n("Print Preview")},
+              {QStringLiteral("InteractionTool"), i18n("Select Objects")}}},
+            {i18n("Focus"), {{QStringLiteral("view_fullscreen"), i18n("Full Screen")}}},
+            {i18n("Show"),
+             {{QStringLiteral("ribbon_horizontal_ruler"), i18n("Horizontal Ruler")},
+              {QStringLiteral("ribbon_vertical_ruler"), i18n("Vertical Ruler")},
+              {QStringLiteral("view_grid"), i18n("Gridlines")},
+              {QStringLiteral("ribbon_navigation_pane"), i18n("Navigation Pane")},
+              {QStringLiteral("view_show_guides"), i18n("Guides")},
+              {QStringLiteral("view_snaptogrid"), i18n("Snap to grid")}}, RibbonGroup::CheckBoxes},
+            {i18n("Zoom"),
+             {{QStringLiteral("ribbon_set_zoom"), i18n("Zoom")},
+              {QStringLiteral("ribbon_actual_size"), i18n("100%")},
+              {QStringLiteral("ribbon_full_page"), i18n("One Page")},
+              {QStringLiteral("ribbon_fit_width"), i18n("Page Width")},
+              {QStringLiteral("ribbon_fit_text"), i18n("Fit margins")},
+              {QStringLiteral("ribbon_zoom_menu"), i18n("Zoom Presets")}}, RibbonGroup::ZoomButtons},
             {i18n("Fields"),
              {{QStringLiteral("view_fieldshadings"), i18n("Shade fields")},
               {QStringLiteral("view_formattingchars"), i18n("Formatting marks")},
               {QStringLiteral("view_frameborders"), i18n("Text Boundaries")}}, RibbonGroup::CheckBoxes},
-            {i18n("Show"),
-             {{QStringLiteral("view_grid"), i18n("Gridlines")},
-              {QStringLiteral("view_snaptogrid"), i18n("Snap to grid")},
-              {QStringLiteral("view_show_guides"), i18n("Guides")},
-              {QStringLiteral("ribbon_horizontal_ruler"), i18n("Horiz. ruler")},
-              {QStringLiteral("ribbon_vertical_ruler"), i18n("Vertical Ruler")}}, RibbonGroup::CheckBoxes},
-            {i18n("Zoom"),
-             {{QStringLiteral("ribbon_set_zoom"), i18n("Set\nzoom")},
-              {QStringLiteral("ribbon_zoom_menu"), i18n("Zoom")},
-              {QStringLiteral("ribbon_actual_size"), i18n("Actual\nsize")},
-              {QStringLiteral("ribbon_fit_text"), i18n("Fit margins")},
-              {QStringLiteral("ribbon_full_page"), i18n("Full page")},
-              {QStringLiteral("ribbon_fit_width"), i18n("Fit width")}}, RibbonGroup::ZoomButtons},
             {i18n("Windows"),
              {{QStringLiteral("ribbon_sidebars"), i18n("Sidebars")},
               {QStringLiteral("ribbon_windows"), i18n("Windows")}}},
         };
         populateRibbonGroupsLater(viewPage, viewGroups, findViewAction, true, 20);
 
-        // Microsoft Office 2026 style groups of the Help tab.
+        const ActionFinder findHelpAction = [findRibbonAction](const QString &name) {
+            QAction *action = findRibbonAction(name);
+            if (!action && name == QLatin1String("switch_application_language")) {
+                action = findRibbonAction(QStringLiteral("help_switch_application_language"));
+            }
+            return action;
+        };
         const QList<RibbonGroup> helpGroups = {
             {i18n("Help"),
-             {{QStringLiteral("help_contents"), i18n("Help")},
-              {QStringLiteral("help_report_bug"), i18n("Report Bug")},
-              {QStringLiteral("help_switch_application_language"), i18n("Switch Language")}}, RibbonGroup::LargeAndStacked},
+             {{QStringLiteral("help_contents"), i18n("User\nGuide")},
+              {QStringLiteral("help_report_bug"), i18n("Report\na Bug")}}},
+            {i18n("Language"),
+             {{QStringLiteral("switch_application_language"), i18n("Switch\nLanguage")}}},
             {i18n("About"),
-             {{QStringLiteral("help_about_app"), i18n("About Calligra Words")},
-              {QStringLiteral("help_about_kde"), i18n("About KDE")}}, RibbonGroup::Stacked},
+             {{QStringLiteral("help_about_app"), i18n("About\nCalligra Words")},
+              {QStringLiteral("help_about_kde"), i18n("About KDE")}}},
         };
-        populateRibbonGroupsLater(helpPage, helpGroups, findRibbonAction, true, 20);
+        populateRibbonGroupsLater(helpPage, helpGroups, findHelpAction, true, 20);
     }
 
     gridLayout->addWidget(m_horizontalRuler->tabChooser(), 0, 0);

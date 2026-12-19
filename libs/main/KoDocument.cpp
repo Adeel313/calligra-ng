@@ -2546,7 +2546,7 @@ QUrl KoDocument::defaultUrl() const
         url = this->url();
     }
     if (url.isEmpty()) {
-        QMimeType mime = QMimeDatabase().mimeTypeForName(nativeFormatMimeType());
+        const QMimeType mime = QMimeDatabase().mimeTypeForName(koDefaultSaveMimeType(nativeFormatMimeType()));
         auto name = i18n("Untitled");
         auto ext = mime.preferredSuffix();
         if (!ext.isEmpty()) {

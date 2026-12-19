@@ -305,6 +305,11 @@ void KoToolProxy::mousePressEvent(KoPointerEvent *ev)
     }
 }
 
+bool KoToolProxy::wantsMousePressAt(const QPointF &documentPoint) const
+{
+    return d->activeTool && d->activeTool->wantsMousePressAt(documentPoint);
+}
+
 void KoToolProxy::mousePressEvent(QMouseEvent *event, const QPointF &point)
 {
     KoPointerEvent ev(event, point);

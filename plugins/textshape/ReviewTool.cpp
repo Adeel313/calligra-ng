@@ -136,13 +136,12 @@ QList<QPointer<QWidget>> ReviewTool::createOptionWidgets()
     }
     if (qApp->applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
         sscw->hide();
-        proofing->setWindowTitle(i18n("Proofing"));
         auto *spell = sscw->findChild<QToolButton *>(QStringLiteral("toolAutoSpellCheck"));
         if (QAction *check = action("apply_spellcheck")) {
             spell->setDefaultAction(check);
         }
         const auto updateSpell = [spell] {
-            spell->setText(i18n("Spell\ncheck"));
+            spell->setText(i18n("Spell\nCheck"));
             spell->setIcon(KoRibbonIcons::forThemeIcon(QStringLiteral("tools-check-spelling")));
         };
         updateSpell();
@@ -233,7 +232,7 @@ QList<QPointer<QWidget>> ReviewTool::createOptionWidgets()
             autocorrection->setEnabled(false);
         }
         const auto updateCorrection = [autocorrection] {
-            autocorrection->setText(i18n("Auto\ncorrection"));
+            autocorrection->setText(i18n("AutoCorrect"));
             autocorrection->setIcon(KoRibbonIcons::forThemeIcon(QStringLiteral("tools-wizard")));
         };
         updateCorrection();
@@ -249,14 +248,16 @@ QList<QPointer<QWidget>> ReviewTool::createOptionWidgets()
         }
         autocorrection->setMenu(correctionMenu);
         autocorrection->setPopupMode(QToolButton::MenuButtonPopup);
-        QList<QToolButton *> proofingCommands{hyphenation, autocorrection};
+        QList<QToolButton *> primaryProofingCommands{spell};
         if (wordCountButton) {
-            proofingCommands.prepend(wordCountButton);
+            wordCountButton->setText(i18n("Word\nCount"));
+            primaryProofingCommands.append(wordCountButton);
         }
-        KoRibbonLayout::arrange(proofing, {spell}, proofingCommands);
+        primaryProofingCommands.append({hyphenation, autocorrection});
+        KoRibbonLayout::arrange(proofing, primaryProofingCommands, {});
         auto *languageGroup = new QWidget;
         languageGroup->setWindowTitle(i18n("Language"));
-        languageGroup->setProperty("ribbonGroupOrder", 30);
+        languageGroup->setProperty("ribbonGroupOrder", 20);
         KoRibbonLayout::arrange(languageGroup, {language}, {});
         widgets.append(languageGroup);
 
@@ -264,11 +265,12 @@ QList<QPointer<QWidget>> ReviewTool::createOptionWidgets()
     widgets.append(proofing);
 
     saw->setWindowTitle(i18n("Comments"));
-    saw->setProperty("ribbonGroupOrder", 20);
+    saw->setProperty("ribbonGroupOrder", 30);
     if (qApp->applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
         KoRibbonLayout::arrange(saw,
-                               {saw->findChild<QToolButton *>(QStringLiteral("insertAnnotation"))},
-                               {saw->findChild<QToolButton *>(QStringLiteral("removeAnnotation"))});
+                               {saw->findChild<QToolButton *>(QStringLiteral("insertAnnotation")),
+                                saw->findChild<QToolButton *>(QStringLiteral("removeAnnotation"))},
+                               {});
     }
     widgets.append(saw);
 

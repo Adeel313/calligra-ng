@@ -7,6 +7,8 @@
  */
 
 #include "SimpleCharacterWidget.h"
+#include "WordsHomeControls.h"
+#include "../FontSizeAction.h"
 #include <QCoreApplication>
 #include "../commands/ChangeListCommand.h"
 #include "DockerStylesComboModel.h"
@@ -29,6 +31,7 @@
 #include <QDebug>
 
 #include <QComboBox>
+#include <QLocale>
 #include <QTextLayout>
 
 SimpleCharacterWidget::SimpleCharacterWidget(TextTool *tool, QWidget *parent)
@@ -108,22 +111,24 @@ SimpleCharacterWidget::~SimpleCharacterWidget()
 void SimpleCharacterWidget::configureRibbon()
 {
     setObjectName(QStringLiteral("ribbonFontGroup"));
+    const bool words = QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive);
     if (QCoreApplication::applicationName().contains(QLatin1String("stage"), Qt::CaseInsensitive)
-        || QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+        || words) {
         widget.characterStyleCombo->hide();
     }
     widget.SpecialSpacer->hide();
     widget.gridLayout->setContentsMargins(0, 0, 0, 0);
     widget.gridLayout->setSpacing(2);
-    if (QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+    constexpr int emphasisColumns = 6;
+    if (words) {
         // Match Paragraph's regular icon cells; color dropdowns retain their
         // larger size hints to leave room for the menu arrows.
-        for (int column = 0; column < 10; ++column) {
+        for (int column = 0; column < emphasisColumns; ++column) {
             widget.gridLayout->setColumnMinimumWidth(column, 28);
         }
     }
-    // Keep font family and size on top; grow/shrink follow the lower icon row.
-    int growColumn = 8;
+    // In Words, grow and shrink follow the color controls on the third row.
+    int growColumn = words ? 2 : 8;
     for (const auto &entry : {qMakePair(QStringLiteral("fontsizeup"), QStringLiteral("A+")),
                               qMakePair(QStringLiteral("fontsizedown"), QStringLiteral("A−"))}) {
         auto *button = new QToolButton(this);
@@ -139,17 +144,16 @@ void SimpleCharacterWidget::configureRibbon()
         connect(button, &QToolButton::clicked, this, &SimpleCharacterWidget::doneWithFocus);
     }
     if (auto *family = qobject_cast<QComboBox *>(widget.fontsFrame->itemAtPosition(0, 0)->widget())) {
-        const bool words = QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive);
         family->setMinimumWidth(words ? 160 : 220);
         family->setMaximumWidth(words ? QWIDGETSIZE_MAX : 320);
     }
     if (auto *size = qobject_cast<QComboBox *>(widget.fontsFrame->itemAtPosition(0, 1)->widget())) {
         size->setMinimumWidth(qMax(64, size->minimumSizeHint().width()));
-        if (QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+        if (words) {
             size->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         }
     }
-    // Word's second row: emphasis, script, highlighting, then font color.
+    // Keep emphasis and scripts together, with colors on the next row in Words.
     const QList<QToolButton *> buttons = {widget.bold, widget.italic, widget.underline, widget.strikeOut,
                                          widget.subscript, widget.superscript, widget.textColor, widget.backgroundColor};
     for (QToolButton *button : buttons) {
@@ -157,11 +161,15 @@ void SimpleCharacterWidget::configureRibbon()
     }
     for (int i = 0; i < buttons.size(); ++i) {
         KoRibbonLayout::configureButton(buttons[i], Qt::ToolButtonIconOnly);
-        widget.gridLayout->addWidget(buttons[i], 2, i);
+        const bool emphasis = words && i < emphasisColumns;
+        const int column = words && !emphasis ? i - emphasisColumns : i;
+        widget.gridLayout->addWidget(buttons[i], emphasis ? 1 : 2, column);
     }
     widget.moreOptions->setText(QStringLiteral("↘"));
     widget.moreOptions->setAccessibleName(i18n("Font dialog"));
-    if (QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+    if (words) {
+        widget.gridLayout->removeWidget(widget.moreOptions);
+        widget.gridLayout->addWidget(widget.moreOptions, 2, growColumn);
         for (QToolButton *button : findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly)) {
             if (button != widget.moreOptions && !buttons.contains(button)) {
                 button->setMinimumSize(28, 28);
@@ -172,7 +180,7 @@ void SimpleCharacterWidget::configureRibbon()
     }
     setMinimumWidth(260);
     if (QCoreApplication::applicationName().contains(QLatin1String("stage"), Qt::CaseInsensitive)
-        || QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+        || words) {
         // A widget container prevents the fixed-width icon columns below
         // from compressing the font family's nested layout.
         widget.gridLayout->removeItem(widget.fontsFrame);
@@ -181,12 +189,34 @@ void SimpleCharacterWidget::configureRibbon()
         fields->setLayout(widget.fontsFrame);
         widget.fontsFrame->setContentsMargins(0, 0, 0, 0);
         fields->setMinimumSize(widget.fontsFrame->minimumSize());
-        widget.gridLayout->addWidget(fields, 0, 0, 1, 11);
+        widget.gridLayout->addWidget(fields, 0, 0, 1, words ? emphasisColumns : 11);
     }
     // An explicit minimum smaller than the layout's minimum lets the parent
     // compress this group and overlap its buttons, even with wider columns.
-    if (QCoreApplication::applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+    if (words) {
         setMinimumWidth(layout()->minimumSize().width());
+        auto *family = qobject_cast<QComboBox *>(widget.fontsFrame->itemAtPosition(0, 0)->widget());
+        auto *size = qobject_cast<QComboBox *>(widget.fontsFrame->itemAtPosition(0, 1)->widget());
+        auto *familyAction = qobject_cast<KSelectAction *>(m_tool->action("format_fontfamily"));
+        auto *sizeAction = qobject_cast<FontSizeAction *>(m_tool->action("format_fontsize"));
+        installWordsHomeFormatting(this, widget.gridLayout,
+            {family, i18n("Font Family"), [this, familyAction](const QString &value) {
+                if (familyAction->isEnabled()) {
+                    Q_EMIT familyAction->textTriggered(value);
+                    Q_EMIT doneWithFocus();
+                }
+            }},
+            {size, i18n("Font Size"), [this, sizeAction](const QString &value) {
+                bool valid = false;
+                qreal pointSize = QLocale().toDouble(value, &valid);
+                if (!valid) {
+                    pointSize = value.toDouble(&valid);
+                }
+                if (valid && pointSize >= 2 && pointSize <= 999 && sizeAction->isEnabled()) {
+                    Q_EMIT sizeAction->fontSizeChanged(pointSize);
+                    Q_EMIT doneWithFocus();
+                }
+            }});
     }
 }
 

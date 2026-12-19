@@ -23,6 +23,9 @@
 #include <KoToolBase.h>
 #include <WidgetsDebug.h>
 
+#include <KActionMenu>
+#include <KColorSchemeManager>
+#include <KColorSchemeMenu>
 #include <KColorUtils>
 #include <KConfigGroup>
 #include <KLocalizedString>
@@ -30,6 +33,7 @@
 #include <KSharedConfig>
 #include <KStatefulBrush>
 #include <KTitleWidget>
+#include <kcolorscheme_version.h>
 
 #include <QApplication>
 #include <QBoxLayout>
@@ -43,6 +47,7 @@
 #include <QMap>
 #include <QMainWindow>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QProxyStyle>
 #include <QRect>
@@ -52,12 +57,14 @@
 #include <QSet>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QStyleFactory>
 #include <QStyleOptionTabWidgetFrame>
 #include <QTabBar>
 #include <QTextLayout>
 #include <QTimer>
 #include <QToolButton>
 #include <QAction>
+#include <QActionGroup>
 #include <QDynamicPropertyChangeEvent>
 #include <QWheelEvent>
 #include <QWidgetAction>
@@ -118,8 +125,9 @@ public:
     QList<ToolTabWidget> toolTabWidgets;
     QHash<QString, bool> toolTabVisibility;
     int activeId;
-    QTabBar *tabBar;
+    QTabBar *tabBar = nullptr;
     QStackedWidget *stack;
+    QPointer<QScrollArea> wordsHomeWrapper;
     QFrame *separator;
     bool iconTextFitted;
     int fittingIterations;
@@ -240,18 +248,21 @@ KoModeBox::KoModeBox(KoCanvasControllerWidget *canvas, const QString &appName)
     d->headerLayout->setContentsMargins({});
     d->headerLayout->setSpacing({});
 
+    const bool words = appName.contains(QLatin1String("words"), Qt::CaseInsensitive);
     d->tabBar = new QTabBar;
     d->tabBar->setObjectName(QStringLiteral("ribbonTabs"));
     d->tabBar->setUsesScrollButtons(true);
     d->tabBar->setElideMode(Qt::ElideNone);
     d->tabBar->setDocumentMode(true);
     d->tabBar->setShape(QTabBar::RoundedWest);
-    auto style = new KoTabBarProxyStyle;
-    d->tabBar->setStyle(style);
-    d->tabBar->setAutoFillBackground(true);
-    QPalette palette = d->tabBar->palette();
-    palette.setColor(QPalette::Window, palette.color(QPalette::Base));
-    d->tabBar->setPalette(palette);
+    if (!words) {
+        auto style = new KoTabBarProxyStyle;
+        d->tabBar->setStyle(style);
+        d->tabBar->setAutoFillBackground(true);
+        QPalette palette = d->tabBar->palette();
+        palette.setColor(QPalette::Window, palette.color(QPalette::Base));
+        d->tabBar->setPalette(palette);
+    }
     d->headerLayout->addWidget(d->tabBar);
     d->headerLayout->addStretch(1);
     d->layout->addWidget(d->header);
@@ -325,42 +336,34 @@ void KoModeBox::setOrientation(Qt::Orientation orientation)
     setObjectName(wordRibbon ? QStringLiteral("wordsRibbon") : QStringLiteral("modeBox"));
     if (wordRibbon) {
         const bool sheetsRibbon = applicationName.contains(QLatin1String("sheets"), Qt::CaseInsensitive);
-        d->stack->setMinimumHeight(sheetsRibbon ? 0 : 128);
-        QPalette ribbonPalette = palette();
-        ribbonPalette.setColor(QPalette::Window, ribbonPalette.color(QPalette::Base));
-        const bool lightWordsRibbon = applicationName.contains(QLatin1String("words"), Qt::CaseInsensitive)
-            && ribbonPalette.color(QPalette::Base).lightness() > ribbonPalette.color(QPalette::Text).lightness();
-        const QColor ribbonBackground(0xf8, 0xf8, 0xf8);
-        if (lightWordsRibbon) {
-            ribbonPalette.setColor(QPalette::Window, ribbonBackground);
-            QPalette tabPalette = d->tabBar->palette();
-            tabPalette.setColor(QPalette::Window, ribbonBackground);
-            d->tabBar->setPalette(tabPalette);
+        const bool wordsApp = applicationName.contains(QLatin1String("words"), Qt::CaseInsensitive);
+        d->stack->setMinimumHeight(sheetsRibbon || wordsApp ? 0 : 128);
+        if (!wordsApp) {
+            QPalette ribbonPalette = palette();
+            ribbonPalette.setColor(QPalette::Window, ribbonPalette.color(QPalette::Base));
+            setPalette(ribbonPalette);
+            setAutoFillBackground(true);
+            QString ribbonStyle = QStringLiteral(
+                                      "#wordsRibbon, #ribbonTabsRow { background: %1; }"
+                                      "#ribbonCommands QWidget { background-color: %1; }"
+                                      "#ribbonTabs::tab { padding: 4px 12px; border: 0; border-top: 3px solid transparent;"
+                                      "border-bottom: 3px solid transparent; background: transparent; }"
+                                      "#ribbonTabs::tab:selected { color: palette(highlight); border-bottom-color: palette(highlight); }"
+                                      "#ribbonTabs::tab:hover { background: palette(alternate-base); }"
+                                      "#ribbonCommands QToolButton { border: 1px solid transparent; border-radius: 3px; padding: 3px; }"
+                                      "#ribbonCommands QToolButton:hover { background: palette(alternate-base); border-color: palette(mid); }"
+                                      "#ribbonCommands QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }"
+                                      "#ribbonCommands QComboBox, #ribbonCommands QAbstractSpinBox { min-height: 22px; }"
+                                      "QLabel[ribbonGroupTitle=\"true\"] { color: palette(text); font-size: 11px; padding-top: 3px; }")
+                                      .arg(QStringLiteral("palette(base)"));
+            if (sheetsRibbon) {
+                ribbonStyle += QStringLiteral(
+                    "#ribbonTabs::tab { padding-top: 2px; padding-bottom: 2px; }"
+                    "#ribbonCommands QToolButton { padding: 1px 3px; }"
+                    "QLabel[ribbonGroupTitle=\"true\"] { padding-top: 1px; }");
+            }
+            setStyleSheet(ribbonStyle);
         }
-        setPalette(ribbonPalette);
-        setAutoFillBackground(true);
-        // Words, Stage and Sheets share the Office treatment; other applications keep
-        // their native tool docker appearance and palette.
-        QString ribbonStyle = QStringLiteral(
-                                  "#wordsRibbon, #ribbonTabsRow { background: %1; }"
-                                  "#ribbonCommands QWidget { background-color: %1; }"
-                                  "#ribbonTabs::tab { padding: 4px 12px; border: 0; border-top: 3px solid transparent;"
-                                  "border-bottom: 3px solid transparent; background: transparent; }"
-                                  "#ribbonTabs::tab:selected { color: palette(highlight); border-bottom-color: palette(highlight); }"
-                                  "#ribbonTabs::tab:hover { background: palette(alternate-base); }"
-                                  "#ribbonCommands QToolButton { border: 1px solid transparent; border-radius: 3px; padding: 3px; }"
-                                  "#ribbonCommands QToolButton:hover { background: palette(alternate-base); border-color: palette(mid); }"
-                                  "#ribbonCommands QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }"
-                                  "#ribbonCommands QComboBox, #ribbonCommands QAbstractSpinBox { min-height: 22px; }"
-                                  "QLabel[ribbonGroupTitle=\"true\"] { color: palette(text); font-size: 11px; padding-top: 3px; }")
-                                  .arg(lightWordsRibbon ? ribbonBackground.name() : QStringLiteral("palette(base)"));
-        if (sheetsRibbon) {
-            ribbonStyle += QStringLiteral(
-                "#ribbonTabs::tab { padding-top: 2px; padding-bottom: 2px; }"
-                "#ribbonCommands QToolButton { padding: 1px 3px; }"
-                "QLabel[ribbonGroupTitle=\"true\"] { padding-top: 1px; }");
-        }
-        setStyleSheet(ribbonStyle);
         if (!d->collapseButton) {
             d->collapseButton = new QToolButton(d->header);
             d->collapseButton->setObjectName(QStringLiteral("ribbonCollapseButton"));
@@ -530,9 +533,7 @@ void KoModeBox::updateRibbonCompactness(QWidget *page)
     fitRibbonBand();
 }
 
-// Words, Stage and Sheets size the band to the active page so a tab with
-// fewer commands does not leave empty space below it. Wide pages can scroll
-// horizontally.
+// Words uses one command band for all tabs. Wide pages can scroll horizontally.
 void KoModeBox::fitRibbonBand()
 {
     if (d->orientation != Qt::Horizontal || d->fittingRibbonBand) {
@@ -540,6 +541,7 @@ void KoModeBox::fitRibbonBand()
     }
     QScopedValueRollback<bool> fitting(d->fittingRibbonBand, true);
     const bool sheetsRibbon = applicationName.contains(QLatin1String("sheets"), Qt::CaseInsensitive);
+    const bool wordsRibbon = applicationName.contains(QLatin1String("words"), Qt::CaseInsensitive);
     const bool activePageBand = usesActivePageRibbonBand(applicationName);
     int band = 0;
     auto *currentWrapper = qobject_cast<QScrollArea *>(d->stack->currentWidget());
@@ -549,13 +551,20 @@ void KoModeBox::fitRibbonBand()
             return;
         }
         QLayout *pageLayout = currentPage->layout();
-        pageLayout->invalidate();
-        pageLayout->activate();
-        const QSize minimum = pageLayout->minimumSize();
-        currentPage->setMinimumWidth(minimum.width());
-        band = qMax(minimum.height(), currentPage->sizeHint().height());
-        if (minimum.width() > currentWrapper->viewport()->width()) {
-            band += currentWrapper->horizontalScrollBar()->sizeHint().height();
+        if (!wordsRibbon) {
+            pageLayout->invalidate();
+            pageLayout->activate();
+        }
+        currentPage->setMinimumWidth(pageLayout->minimumSize().width());
+
+        // Home sets the band height for every Words tab.
+        auto *heightWrapper = wordsRibbon && d->wordsHomeWrapper ? d->wordsHomeWrapper.data() : currentWrapper;
+        QWidget *heightPage = heightWrapper->widget();
+        const QSize minimum = heightPage->layout()->minimumSize();
+        band = qMax(minimum.height(), heightPage->sizeHint().height());
+        const int availableWidth = wordsRibbon ? d->stack->width() : heightWrapper->viewport()->width();
+        if (availableWidth > 0 && minimum.width() > availableWidth) {
+            band += heightWrapper->horizontalScrollBar()->sizeHint().height();
         }
     } else {
         for (const Private::CustomPage &customPage : std::as_const(d->customPages)) {
@@ -592,7 +601,15 @@ void KoModeBox::fitRibbonBand()
     if (band <= 0) {
         return;
     }
-    if (activePageBand && currentWrapper) {
+    if (wordsRibbon) {
+        for (int index = 0; index < d->stack->count(); ++index) {
+            auto *wrapper = qobject_cast<QScrollArea *>(d->stack->widget(index));
+            if (wrapper) {
+                wrapper->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+                wrapper->setFixedHeight(band);
+            }
+        }
+    } else if (activePageBand && currentWrapper) {
         // A tool page can retain a larger minimum height from when it had a
         // horizontal scrollbar. Keep its viewport within the measured band.
         currentWrapper->setFixedHeight(band);
@@ -603,9 +620,10 @@ void KoModeBox::fitRibbonBand()
             if (!wrapper) {
                 continue;
             }
-            wrapper->setVerticalScrollBarPolicy(sheetsRibbon ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
-            wrapper->setMinimumHeight(band);
-            wrapper->setMaximumHeight(band);
+            if (!wordsRibbon) {
+                wrapper->setVerticalScrollBarPolicy(sheetsRibbon ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+                wrapper->setFixedHeight(band);
+            }
         }
         d->stack->setMinimumHeight(band);
         d->stack->setMaximumHeight(band);
@@ -632,10 +650,8 @@ void KoModeBox::fitRibbonBand()
     if (dock->minimumHeight() == height && dock->maximumHeight() == height) {
         return;
     }
-    // Pin the dock to the band: a squeezed window must shrink the canvas
-    // instead of clipping the ribbon captions.
-    dock->setMinimumHeight(height);
-    dock->setMaximumHeight(height);
+    // Pin the dock to the band so switching tabs cannot resize the canvas.
+    dock->setFixedHeight(height);
     if (auto *window = qobject_cast<QMainWindow *>(dock->parentWidget())) {
         window->resizeDocks({dock}, {height}, Qt::Vertical);
     }
@@ -769,25 +785,43 @@ void KoModeBox::addCustomPage(const QString &title,
     d->customPages.append({title, toolTip, icon, page, wrapper, beforeToolTabs, afterToolTabs, anchor});
     page->installEventFilter(this);
     d->ribbonDirty = true;
-    updateShownTools(d->lastShownCodes);
+}
+
+void KoModeBox::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    if (d->orientation == Qt::Horizontal && event->size().width() != event->oldSize().width()
+        && applicationName.contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+        QTimer::singleShot(0, this, [this] {
+            if (auto *wrapper = qobject_cast<QScrollArea *>(d->stack->currentWidget())) {
+                updateRibbonCompactness(wrapper->widget());
+            }
+        });
+    }
 }
 
 bool KoModeBox::eventFilter(QObject *watched, QEvent *event)
 {
     if (event->type() == QEvent::Resize) {
-        for (const auto &customPage : std::as_const(d->customPages)) {
-            auto *scrollArea = qobject_cast<QScrollArea *>(customPage.wrapper);
-            if (scrollArea && scrollArea->viewport() == watched) {
-                updateRibbonCompactness(customPage.page);
-                break;
+        const auto *resize = static_cast<QResizeEvent *>(event);
+        if (resize->size().width() == resize->oldSize().width()) {
+            return QWidget::eventFilter(watched, event);
+        }
+        if (auto *wrapper = qobject_cast<QScrollArea *>(watched->parent());
+            wrapper && wrapper->viewport() == watched && wrapper->widget()) {
+            QWidget *page = wrapper->widget();
+            const bool customPage = std::any_of(d->customPages.cbegin(), d->customPages.cend(),
+                [page](const Private::CustomPage &entry) { return entry.page == page; });
+            if (customPage) {
+                updateRibbonCompactness(page);
             }
         }
-    } else if (event->type() == QEvent::ChildAdded) {
-        // The page grew (or lost) a group, so its labelled width is stale.
-        // Re-measure after the new group's layout and its controls are complete.
+    } else if (event->type() == QEvent::ChildAdded || event->type() == QEvent::StyleChange) {
+        // Group changes and a new style can both change the width of labels.
+        // Measure after the new layout or style is in place.
         for (const auto &customPage : std::as_const(d->customPages)) {
             if (customPage.page == watched) {
-                QWidget *page = customPage.page;
+                const QPointer<QWidget> page = customPage.page;
                 page->setProperty("ribbonLabelledWidth", QVariant());
                 QTimer::singleShot(0, this, [this, page] {
                     updateRibbonCompactness(page);
@@ -875,10 +909,11 @@ void KoModeBox::addWidgetToToolTab(const QString &toolId, QWidget *widget)
                 group->setProperty("ribbonRoutedGroup", true);
                 auto *groupLayout = new QVBoxLayout(group);
                 groupLayout->setContentsMargins(4, 1, 4, 1);
-                // The commands sit in the middle of the space above the group
-                // title, so groups of different heights still line up.
-                groupLayout->addStretch(1);
-                groupLayout->addWidget(widget, 0, Qt::AlignVCenter);
+                const bool wordsRibbon = applicationName.contains(QLatin1String("words"), Qt::CaseInsensitive);
+                if (!wordsRibbon) {
+                    groupLayout->addStretch(1);
+                }
+                groupLayout->addWidget(widget, 0, wordsRibbon ? Qt::AlignTop : Qt::AlignVCenter);
                 groupLayout->addStretch(1);
                 auto *title = new QLabel(widget->windowTitle(), group);
                 title->setProperty("ribbonGroupTitle", true);
@@ -1247,6 +1282,9 @@ void KoModeBox::addItem(KoToolAction *toolAction)
     sa->setWidgetResizable(true);
     sa->setContentsMargins(0, 0, 0, 0);
     sa->setWidget(widget);
+    if (combineShapeTools && toolAction->id() == QLatin1String("TextToolFactory_ID")) {
+        d->wordsHomeWrapper = sa;
+    }
     sa->setFrameShape(QFrame::NoFrame);
     sa->setFocusPolicy(Qt::NoFocus);
     d->stack->addWidget(sa);
@@ -1683,6 +1721,8 @@ void KoModeBox::setOptionWidgets(const QList<QPointer<QWidget>> &optionWidgetLis
     d->pageAuxWidgets[pageId].clear();
 
     if (d->orientation == Qt::Horizontal) {
+        const bool wordsRibbon = applicationName.contains(QLatin1String("words"), Qt::CaseInsensitive);
+        const bool compactHome = wordsRibbon && activeToolId == QLatin1String("TextToolFactory_ID");
         const bool expandShapeOptions = combineShapeTools && isCombinedShapeTool(activeToolId) && !optionWidgetList.isEmpty();
         QList<QWidget *> ribbonWidgets;
         for (const Private::ToolTabWidget &toolTabWidget : std::as_const(d->toolTabWidgets)) {
@@ -1712,10 +1752,7 @@ void KoModeBox::setOptionWidgets(const QList<QPointer<QWidget>> &optionWidgetLis
                         group->setProperty("ribbonRoutedGroup", true);
                         auto *groupLayout = new QVBoxLayout(group);
                         groupLayout->setContentsMargins(3, 0, 3, 0);
-                        // Centre the commands in the space above the group title
-                        // so all groups line up on their middle.
-                        groupLayout->addStretch(1);
-                        groupLayout->addWidget(widget, 0, Qt::AlignVCenter);
+                        groupLayout->addWidget(widget, 0, Qt::AlignTop);
                         groupLayout->addStretch(1);
                         auto *title = new QLabel(widget->windowTitle(), group);
                         title->setProperty("ribbonGroupTitle", true);
@@ -1779,7 +1816,7 @@ void KoModeBox::setOptionWidgets(const QList<QPointer<QWidget>> &optionWidgetLis
 
         bool first = true;
         for (QWidget *widget : std::as_const(ribbonWidgets)) {
-            if (!first) {
+            if (!first && !compactHome) {
                 auto separator = new QFrame(page);
                 separator->setFrameStyle(QFrame::VLine);
                 separator->setFixedWidth(1);
@@ -1788,9 +1825,9 @@ void KoModeBox::setOptionWidgets(const QList<QPointer<QWidget>> &optionWidgetLis
             }
             first = false;
 
-            auto group = new QWidget(page);
+            QWidget *group = compactHome ? new KoRibbonGroupWidget(page) : new QWidget(page);
             auto groupLayout = new QVBoxLayout(group);
-            groupLayout->setContentsMargins(1, 0, 1, 0);
+            groupLayout->setContentsMargins(compactHome ? 8 : 1, 0, compactHome ? 8 : 1, 0);
             groupLayout->setSpacing(1);
             groupLayout->setSizeConstraint(QLayout::SetMinimumSize);
 
@@ -1818,19 +1855,25 @@ void KoModeBox::setOptionWidgets(const QList<QPointer<QWidget>> &optionWidgetLis
                 sizePolicy.setHorizontalPolicy(QSizePolicy::Expanding);
                 widget->setSizePolicy(sizePolicy);
             }
-            const bool compactHome = applicationName.contains(QLatin1String("words"), Qt::CaseInsensitive)
-                && activeToolId == QLatin1String("TextToolFactory_ID");
-            if (!compactHome) {
+            const bool fillsHeight = compactHome && widget->property("ribbonFillHeight").toBool();
+            if (!combineShapeTools && !fillsHeight) {
                 groupLayout->addStretch(1);
             }
-            groupLayout->addWidget(widget, 0, expandingGroup ? Qt::Alignment() : (compactHome ? Qt::AlignTop : Qt::AlignVCenter));
-            groupLayout->addStretch(1);
+            const auto alignment = combineShapeTools ? Qt::AlignTop : Qt::AlignVCenter;
+            if (fillsHeight) {
+                groupLayout->addWidget(widget, 1);
+            } else {
+                groupLayout->addWidget(widget, 0, expandingGroup && !combineShapeTools ? Qt::Alignment() : Qt::Alignment(alignment));
+                groupLayout->addStretch(1);
+            }
             widget->show();
 
             if (sectionTitle) {
                 groupLayout->addWidget(sectionTitle);
             }
-            group->setMinimumHeight(ribbonGroupContentHeight + (sectionTitle ? 18 : 0));
+            if (!wordsRibbon || compactHome) {
+                group->setMinimumHeight(ribbonGroupContentHeight + (sectionTitle ? sectionTitle->minimumHeight() : 0));
+            }
 
             const bool isShapeOption = expandShapeOptions && optionWidgetList.contains(widget);
             if (isShapeOption) {
@@ -1845,7 +1888,7 @@ void KoModeBox::setOptionWidgets(const QList<QPointer<QWidget>> &optionWidgetLis
             layout->addWidget(group, (isShapeOption || expandingGroup) ? 1 : 0);
             d->pageAuxWidgets[pageId].insert(group);
         }
-        if (!expandShapeOptions && !hasExpandingGroup) {
+        if (compactHome || (!expandShapeOptions && !hasExpandingGroup)) {
             layout->addStretch();
         } else {
             layout->activate();
@@ -2039,7 +2082,11 @@ void KoModeBox::toolSelected(int index)
                 const QString defaultTool = customPage.page->property("ribbonDefaultTool").toString();
                 if (!defaultTool.isEmpty())
                     primeToolOptions(defaultTool);
-                updateRibbonCompactness(customPage.page);
+                // The stack already fitted the page. Fit again only when a
+                // tool may have changed the controls after the page was shown.
+                if (!toolId.isEmpty() || !defaultTool.isEmpty()) {
+                    updateRibbonCompactness(customPage.page);
+                }
                 break;
             }
         }
@@ -2077,6 +2124,135 @@ void KoModeBox::toolSelected(int index)
 void KoModeBox::slotContextMenuRequested(const QPoint &pos)
 {
     QMenu menu;
+    const QStringList installedIconThemes = qApp->property("wordsIconThemes").toStringList();
+    if (installedIconThemes.size() > 1) {
+        auto *iconThemes = menu.addMenu(i18n("Icon Theme"));
+        auto *choices = new QActionGroup(iconThemes);
+        const auto addIconTheme = [this, iconThemes, choices](const QString &label, const QString &id) {
+            auto *action = iconThemes->addAction(label);
+            choices->addAction(action);
+            action->setCheckable(true);
+            action->setChecked(QIcon::themeName() == id);
+            connect(action, &QAction::triggered, this, [id] {
+                QIcon::setThemeName(id);
+                auto appearance = KSharedConfig::openConfig()->group("WordsAppearance");
+                appearance.writeEntry("IconTheme", id);
+                appearance.sync();
+            });
+        };
+        addIconTheme(i18n("Breeze"), QStringLiteral("breeze"));
+        if (installedIconThemes.contains(QStringLiteral("oxygen"))) {
+            addIconTheme(i18n("Oxygen"), QStringLiteral("oxygen"));
+        }
+        for (const QString &theme : {QStringLiteral("Papirus"), QStringLiteral("Qogir")}) {
+            if (installedIconThemes.contains(theme)) {
+                addIconTheme(theme, theme);
+            }
+        }
+        menu.addSeparator();
+    }
+#if KCOLORSCHEME_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    if (applicationName.contains(QLatin1String("words"), Qt::CaseInsensitive)) {
+        auto *schemes = KColorSchemeMenu::createMenu(KColorSchemeManager::instance(), &menu);
+        menu.addAction(schemes);
+        menu.addSeparator();
+    }
+#endif
+    const QString defaultQtStyle = qApp->property("wordsDefaultQtStyle").toString();
+    if (!defaultQtStyle.isEmpty()) {
+        auto *styles = menu.addMenu(i18n("Qt Style"));
+        auto *choices = new QActionGroup(styles);
+        auto appearance = KSharedConfig::openConfig()->group("WordsAppearance");
+        const QString preferredStyle = appearance.readEntry("QtStyle", QString());
+        const QString currentStyle = QApplication::style()->objectName();
+        const auto requiresRestart = [](const QString &key) {
+            return key.compare(QLatin1String("qlementine"), Qt::CaseInsensitive) == 0
+                || key.startsWith(QLatin1String("adwaita"), Qt::CaseInsensitive)
+                || key.startsWith(QLatin1String("highcontrast"), Qt::CaseInsensitive);
+        };
+        const bool usingPreference = requiresRestart(currentStyle) || requiresRestart(preferredStyle)
+            || currentStyle.compare(preferredStyle, Qt::CaseInsensitive) == 0;
+        const QString selectedStyle = usingPreference ? preferredStyle : QString();
+        const auto addStyle = [this, styles, choices, defaultQtStyle, appearance, currentStyle, selectedStyle, requiresRestart](const QString &label,
+                                                                                                                            const QString &key) {
+            auto *action = styles->addAction(label);
+            choices->addAction(action);
+            action->setCheckable(true);
+            action->setChecked(key.compare(selectedStyle, Qt::CaseInsensitive) == 0);
+            connect(action, &QAction::triggered, this, [this, defaultQtStyle, appearance, currentStyle, key, requiresRestart] {
+                // These plugins can leave style-specific widget state behind
+                // during a live switch. Load them on startup with a clean UI.
+                QTimer::singleShot(0, this, [this, defaultQtStyle, appearance, currentStyle, key, requiresRestart]() mutable {
+                    const QString style = key.isEmpty() ? defaultQtStyle : key;
+                    const bool changed = style.compare(currentStyle, Qt::CaseInsensitive) != 0;
+                    const bool restart = changed && (requiresRestart(currentStyle) || requiresRestart(style));
+                    if (changed && !restart && !QApplication::setStyle(style)) {
+                        return;
+                    }
+                    if (key.isEmpty()) {
+                        appearance.deleteEntry("QtStyle");
+                    } else {
+                        appearance.writeEntry("QtStyle", key);
+                    }
+                    appearance.sync();
+                    if (restart) {
+                        QMessageBox::information(this, i18n("Qt Style"), i18n("Restart Words to apply the selected style."));
+                    }
+                });
+            });
+        };
+        addStyle(i18n("Default"), QString());
+        styles->addSeparator();
+        QStringList keys = QStyleFactory::keys();
+        keys.sort(Qt::CaseInsensitive);
+        for (const QString &key : std::as_const(keys)) {
+            QString label = key;
+            if (key.compare(QLatin1String("qlementine"), Qt::CaseInsensitive) == 0) {
+                label = QStringLiteral("Qlementine");
+            } else if (key.compare(QLatin1String("windows11"), Qt::CaseInsensitive) == 0) {
+                label = i18n("Windows 11");
+            } else if (key.compare(QLatin1String("windowsvista"), Qt::CaseInsensitive) == 0) {
+                label = i18n("Windows Vista");
+            }
+            addStyle(label, key);
+        }
+        menu.addSeparator();
+    }
+    const QStringList quickStyleKeys = qApp->property("wordsQtQuickStyles").toStringList();
+    if (!quickStyleKeys.isEmpty()) {
+        auto *styles = menu.addMenu(i18n("Qt Quick Style"));
+        auto *choices = new QActionGroup(styles);
+        const auto appearance = KSharedConfig::openConfig()->group("WordsAppearance");
+        const QString preference = appearance.readEntry("QtQuickStyle", QString());
+        const QString selectedStyle = quickStyleKeys.contains(preference) ? preference : QString();
+        const auto addStyle = [this, styles, choices, selectedStyle](const QString &label, const QString &key) {
+            auto *action = styles->addAction(label);
+            choices->addAction(action);
+            action->setCheckable(true);
+            action->setChecked(key == selectedStyle);
+            connect(action, &QAction::triggered, this, [this, selectedStyle, key] {
+                if (key == selectedStyle) {
+                    return;
+                }
+                auto appearance = KSharedConfig::openConfig()->group("WordsAppearance");
+                if (key.isEmpty()) {
+                    appearance.deleteEntry("QtQuickStyle");
+                } else {
+                    appearance.writeEntry("QtQuickStyle", key);
+                }
+                appearance.sync();
+                QTimer::singleShot(0, this, [this] {
+                    QMessageBox::information(this, i18n("Qt Quick Style"), i18n("Restart Words to apply the selected Qt Quick style."));
+                });
+            });
+        };
+        addStyle(i18n("Default"), QString());
+        styles->addSeparator();
+        for (const QString &key : quickStyleKeys) {
+            addStyle(key == QLatin1String("FluentWinUI3") ? QStringLiteral("Fluent WinUI 3") : key, key);
+        }
+        menu.addSeparator();
+    }
     KSelectAction *textAction = new KSelectAction(i18n("Text"), &menu);
     connect(textAction, &KSelectAction::indexTriggered, this, &KoModeBox::switchIconMode);
     menu.addAction(textAction);

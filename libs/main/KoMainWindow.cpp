@@ -77,6 +77,22 @@
 
 #include "MainDebug.h"
 
+static bool usesWordsRibbon()
+{
+    return qApp->applicationName() == QLatin1String("calligrawords");
+}
+
+static void hideWordsMenuBar(QMainWindow *window)
+{
+    if (usesWordsRibbon()) {
+        // XMLGUI still provides the actions used by the ribbon menus.
+        QMenuBar *bar = window->menuBar();
+        bar->setNativeMenuBar(false);
+        bar->setFixedHeight(0);
+        bar->hide();
+    }
+}
+
 class KoMainWindowPrivate
 {
 public:
@@ -1111,7 +1127,9 @@ void KoMainWindow::closeEvent(QCloseEvent *e)
             restoreState(d->m_dockerStateBeforeHiding);
         }
         statusBar()->setVisible(true);
-        menuBar()->setVisible(true);
+        if (!usesWordsRibbon()) {
+            menuBar()->show();
+        }
 
         saveWindowSettings();
         if (d->noCleanup)
@@ -1991,6 +2009,7 @@ void KoMainWindow::createMainwindowGUI()
     }
 
     guiFactory()->addClient(this);
+    hideWordsMenuBar(this);
 }
 
 // PartManager
@@ -2113,6 +2132,7 @@ void KoMainWindow::setActivePart(KoPart *part, QWidget *widget)
     if (d->activeView) {
         d->activeView->guiActivateEvent(true);
     }
+    hideWordsMenuBar(this);
 }
 
 void KoMainWindow::slotWidgetDestroyed()

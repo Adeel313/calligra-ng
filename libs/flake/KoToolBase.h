@@ -119,6 +119,9 @@ public:
      */
     virtual void mousePressEvent(KoPointerEvent *event) = 0;
 
+    /// Whether the canvas should route a click here before its own hit testing.
+    virtual bool wantsMousePressAt(const QPointF &documentPoint) const;
+
     /**
      * Called when (one of) the mouse or stylus buttons is double clicked.
      * Implementors should call event->ignore() if they do not actually use the event.
