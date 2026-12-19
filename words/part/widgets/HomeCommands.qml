@@ -8,8 +8,8 @@ GridLayout {
     rows: 2
     width: implicitWidth
     height: implicitHeight
-    columnSpacing: 3
-    rowSpacing: 0
+    columnSpacing: 4
+    rowSpacing: 3
 
     Repeater {
         model: homeCommands
@@ -26,20 +26,23 @@ GridLayout {
             Layout.row: modelData.row
             Layout.column: modelData.column
             Layout.rowSpan: modelData.large ? 2 : 1
-            Layout.fillHeight: true
-            Layout.alignment: Qt.AlignLeft
+            Layout.alignment: Qt.AlignLeft | Qt.AlignTop
 
             Button {
                 id: commandButton
-                Layout.fillHeight: true
+                Layout.preferredWidth: entry.modelData.large ? 54
+                    : entry.modelData.showLabel ? Math.max(28, implicitContentWidth + 10) : 28
+                Layout.preferredHeight: entry.modelData.large ? 59 : 28
+                padding: 4
+                font.pixelSize: 12
                 flat: true
                 text: entry.modelData.label
                 display: entry.modelData.large ? AbstractButton.TextUnderIcon
                     : entry.modelData.showLabel ? AbstractButton.TextBesideIcon
                     : AbstractButton.IconOnly
                 icon.source: entry.modelData.iconUrl
-                icon.width: entry.modelData.large ? 32 : 18
-                icon.height: entry.modelData.large ? 32 : 18
+                icon.width: entry.modelData.large ? 27 : 18
+                icon.height: entry.modelData.large ? 27 : 18
                 icon.color: "transparent"
                 checkable: entry.command && entry.command.checkable
                 checked: entry.command && entry.command.checked
@@ -52,10 +55,13 @@ GridLayout {
             }
 
             Button {
-                Layout.fillHeight: true
+                Layout.preferredWidth: 16
+                Layout.preferredHeight: 28
+                padding: 0
+                font.pixelSize: 12
                 flat: true
                 visible: !!entry.menuCommand
-                text: "⌄"
+                text: "\u25be"
                 Accessible.name: entry.modelData.label
                 onClicked: entry.menuCommand.trigger()
             }

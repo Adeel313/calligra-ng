@@ -8,7 +8,7 @@ import "qrc:/calligra/words/widgets" as WordsRibbon
 ColumnLayout {
     width: implicitWidth
     height: implicitHeight
-    spacing: 2
+    spacing: 3
 
     component FontPicker: RowLayout {
         id: field
@@ -27,7 +27,12 @@ ColumnLayout {
         TextField {
             id: input
             Layout.fillWidth: true
-            Layout.fillHeight: true
+            Layout.preferredHeight: 26
+            topPadding: 2
+            bottomPadding: 2
+            leftPadding: 7
+            rightPadding: 4
+            font.pixelSize: 12
             text: field.picker ? field.picker.currentText : ""
             Accessible.name: field.picker ? field.picker.label : ""
             selectByMouse: true
@@ -43,9 +48,11 @@ ColumnLayout {
         }
 
         Button {
-            text: "⌄"
-            Layout.preferredWidth: 24
-            Layout.fillHeight: true
+            text: "\u25be"
+            Layout.preferredWidth: 20
+            Layout.preferredHeight: 26
+            padding: 0
+            font.pixelSize: 12
             Accessible.name: field.picker ? qsTr("Show %1 choices").arg(field.picker.label) : ""
             onClicked: field.openChoices()
         }
@@ -54,20 +61,17 @@ ColumnLayout {
     RowLayout {
         visible: !!fontFamilyPicker || !!fontSizePicker
         Layout.fillWidth: true
-        Layout.fillHeight: true
         spacing: 4
 
         FontPicker {
             picker: fontFamilyPicker
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredWidth: 180
+            Layout.preferredWidth: 132
         }
 
         FontPicker {
             picker: fontSizePicker
-            Layout.fillHeight: true
-            Layout.preferredWidth: 72
+            Layout.preferredWidth: 56
             validator: DoubleValidator {
                 bottom: 2
                 top: 999
@@ -79,7 +83,6 @@ ColumnLayout {
     GridLayout {
         id: commands
         Layout.fillWidth: true
-        Layout.fillHeight: true
         columnSpacing: 2
         rowSpacing: 2
 
@@ -93,7 +96,7 @@ ColumnLayout {
 
                 Layout.row: commandState.row
                 Layout.column: commandState.column
-                Layout.fillHeight: true
+                Layout.alignment: Qt.AlignLeft
                 spacing: 0
                 visible: commandState.visible
                 enabled: commandState.enabled
@@ -106,11 +109,12 @@ ColumnLayout {
                 Button {
                     id: commandButton
                     flat: true
-                    Layout.preferredWidth: Math.max(28, implicitContentWidth + 10)
-                    Layout.preferredHeight: 28
-                    Layout.fillHeight: true
+                    Layout.preferredWidth: Math.max(27, implicitContentWidth + 8)
+                    Layout.preferredHeight: 25
+                    padding: 3
+                    font.pixelSize: 12
                     text: entry.commandState.hasMenu && entry.commandState.menuOnly
-                        ? "⌄" : entry.commandState.text
+                        ? "\u25be" : entry.commandState.text
                     icon.source: entry.commandState.icon
                     icon.width: 18
                     icon.height: 18
@@ -133,11 +137,12 @@ ColumnLayout {
 
                 Button {
                     visible: entry.commandState.hasMenu && !entry.commandState.menuOnly
-                    Layout.preferredWidth: 18
-                    Layout.preferredHeight: 28
-                    Layout.fillHeight: true
+                    Layout.preferredWidth: 16
+                    Layout.preferredHeight: 25
+                    padding: 0
+                    font.pixelSize: 12
                     flat: true
-                    text: "⌄"
+                    text: "\u25be"
                     Accessible.name: entry.commandState.label
                     onClicked: entry.openMenu()
                 }

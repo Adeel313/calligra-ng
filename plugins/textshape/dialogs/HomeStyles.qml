@@ -6,7 +6,7 @@ import QtQuick.Layouts
 
 RowLayout {
     id: root
-    readonly property int minimumRibbonWidth: 298
+    readonly property int minimumRibbonWidth: 262
     width: implicitWidth
     height: implicitHeight
     spacing: 4
@@ -15,19 +15,20 @@ RowLayout {
         id: gallery
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.minimumWidth: 260
-        Layout.preferredWidth: 404
-        Layout.preferredHeight: 62
-        Layout.maximumHeight: 74
+        Layout.minimumWidth: 234
+        Layout.preferredWidth: 294
+        Layout.preferredHeight: 54
+        Layout.maximumHeight: 60
         Layout.alignment: Qt.AlignVCenter
         orientation: Qt.Horizontal
         clip: true
+        snapMode: ListView.SnapToItem
         spacing: 4
         keyNavigationEnabled: true
         model: styleGallery.styles
         Accessible.name: qsTr("Quick Styles")
         delegate: HomeStyleCard {
-            width: Math.max(1, Math.min(implicitWidth, Math.floor((gallery.width - 2 * gallery.spacing) / 3)))
+            width: Math.max(1, (gallery.width - 2 * gallery.spacing) / 3)
             height: gallery.height
             galleryController: styleGallery
             onClicked: styleGallery.activate(modelData.id)
@@ -36,7 +37,10 @@ RowLayout {
         function scrollToSelection() {
             for (let row = 0; row < count; ++row) {
                 if (model[row].id === styleGallery.selectedStyle) {
-                    positionViewAtIndex(row, ListView.Contain)
+                    if (!itemAtIndex(row) || itemAtIndex(row).x < contentX
+                        || itemAtIndex(row).x + itemAtIndex(row).width > contentX + width) {
+                        positionViewAtIndex(Math.max(0, row - 2), ListView.Beginning)
+                    }
                     return
                 }
             }
@@ -51,12 +55,14 @@ RowLayout {
 
     Button {
         id: more
-        Layout.preferredWidth: 34
-        Layout.preferredHeight: 62
-        Layout.maximumHeight: 74
+        Layout.preferredWidth: 24
+        Layout.preferredHeight: 54
+        Layout.maximumHeight: 60
         Layout.fillHeight: true
         Layout.alignment: Qt.AlignVCenter
-        text: "⌄"
+        text: "\u25be"
+        padding: 0
+        font.pixelSize: 12
         Accessible.name: qsTr("More Styles")
         onClicked: {
             const anchor = mapToItem(null, 0, height)
