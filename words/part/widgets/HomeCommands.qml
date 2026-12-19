@@ -5,11 +5,11 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 GridLayout {
-    rows: 2
+    rows: homeCommandRows
     width: implicitWidth
     height: implicitHeight
     columnSpacing: 4
-    rowSpacing: 3
+    rowSpacing: homeCommandSingleColumn ? 1 : 3
 
     Repeater {
         model: homeCommands
@@ -26,14 +26,18 @@ GridLayout {
             Layout.row: modelData.row
             Layout.column: modelData.column
             Layout.rowSpan: modelData.large ? 2 : 1
+            Layout.fillWidth: homeCommandSingleColumn
             Layout.alignment: Qt.AlignLeft | Qt.AlignTop
 
             HomeRibbonButton {
                 id: commandButton
                 Layout.preferredWidth: entry.modelData.large ? Math.max(54, implicitWidth) : implicitWidth
+                Layout.preferredHeight: homeCommandSingleColumn ? 24 : implicitHeight
+                Layout.fillWidth: homeCommandSingleColumn
                 text: entry.modelData.label
                 stacked: entry.modelData.large
                 showLabel: entry.modelData.large || entry.modelData.showLabel
+                leading: homeCommandSingleColumn
                 imageSource: entry.modelData.iconUrl
                 imageSize: entry.modelData.large ? 27 : 18
                 checkable: entry.command && entry.command.checkable
@@ -48,6 +52,7 @@ GridLayout {
 
             HomeRibbonButton {
                 Layout.preferredWidth: 17
+                Layout.preferredHeight: homeCommandSingleColumn ? 24 : implicitHeight
                 padding: 0
                 visible: !!entry.menuCommand
                 dropdown: true

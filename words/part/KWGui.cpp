@@ -967,6 +967,8 @@ static void populateQuickHomeGroup(QWidget *page, const RibbonGroup &group, cons
     QVariantList commands;
     QHash<QString, QIcon> icons;
     const bool clipboard = group.layout == RibbonGroup::Clipboard;
+    const bool singleColumn = group.layout == RibbonGroup::IconStacked;
+    const int rowCount = singleColumn ? qMax(1, int(group.actions.size())) : 2;
     int compactIndex = 0;
     for (const auto &[name, label] : group.actions) {
         QAction *action = findAction(name);
@@ -993,8 +995,8 @@ static void populateQuickHomeGroup(QWidget *page, const RibbonGroup &group, cons
             {QStringLiteral("label"), label},
             {QStringLiteral("iconUrl"), icon.isNull() ? QString() : QStringLiteral("image://commands/") + name},
             {QStringLiteral("large"), large},
-            {QStringLiteral("row"), large ? 0 : compactIndex % 2},
-            {QStringLiteral("column"), large ? 0 : compactIndex / 2 + (clipboard ? 1 : 0)},
+            {QStringLiteral("row"), large ? 0 : compactIndex % rowCount},
+            {QStringLiteral("column"), large ? 0 : compactIndex / rowCount + (clipboard ? 1 : 0)},
             {QStringLiteral("showLabel"), icon.isNull() || !clipboard},
             {QStringLiteral("menuCommand"), QVariant::fromValue(menuAction)},
         });
@@ -1008,6 +1010,8 @@ static void populateQuickHomeGroup(QWidget *page, const RibbonGroup &group, cons
     quick->setClearColor(page->palette().color(QPalette::Window));
     quick->engine()->addImageProvider(QStringLiteral("commands"), new HomeCommandIcons(std::move(icons)));
     quick->rootContext()->setContextProperty(QStringLiteral("homeCommands"), commands);
+    quick->rootContext()->setContextProperty(QStringLiteral("homeCommandRows"), rowCount);
+    quick->rootContext()->setContextProperty(QStringLiteral("homeCommandSingleColumn"), singleColumn);
     quick->setSource(QUrl(QStringLiteral("qrc:/calligra/words/widgets/HomeCommands.qml")));
     if (quick->status() != QQuickWidget::Ready) {
         delete quick;

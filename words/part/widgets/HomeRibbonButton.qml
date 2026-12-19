@@ -10,6 +10,7 @@ Basic.Button {
     property bool stacked: false
     property bool showLabel: true
     property bool dropdown: false
+    property bool leading: false
 
     padding: 4
     spacing: 4
@@ -31,6 +32,7 @@ Basic.Button {
     contentItem: Item {
         readonly property bool hasImage: button.imageSource.toString() !== ""
         readonly property bool hasLabel: button.showLabel && button.text !== ""
+        readonly property real contentLeft: button.leading ? 0 : (width - implicitWidth) / 2
         implicitWidth: {
             if (button.dropdown)
                 return 10
@@ -53,7 +55,7 @@ Basic.Button {
             cache: false
             sourceSize: Qt.size(button.imageSize, button.imageSize)
             fillMode: Image.PreserveAspectFit
-            x: (parent.width - parent.implicitWidth) / 2
+            x: parent.contentLeft
                 + (button.stacked ? (parent.implicitWidth - width) / 2 : 0)
             y: button.stacked ? (parent.height - parent.implicitHeight) / 2
                 : (parent.height - height) / 2
@@ -67,7 +69,7 @@ Basic.Button {
             color: button.palette.buttonText
             textFormat: Text.PlainText
             x: button.stacked || button.dropdown ? (parent.width - width) / 2
-                : (parent.width - parent.implicitWidth) / 2 + (parent.hasImage ? image.width + button.spacing : 0)
+                : parent.contentLeft + (parent.hasImage ? image.width + button.spacing : 0)
             y: button.stacked && parent.hasImage ? image.y + image.height + button.spacing
                 : (parent.height - height) / 2
         }
