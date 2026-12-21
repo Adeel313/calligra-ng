@@ -238,6 +238,13 @@ QWidget *SimpleParagraphWidget::configureRibbon(bool includeStyles)
         }
     }
     connect(numbering, &FormattingButton::itemTriggered, this, &SimpleParagraphWidget::listStyleChanged);
+    QAction *listAction = m_tool->action("format_list");
+    const auto updateListButtons = [this, numbering, listAction] {
+        widget.bulletListButton->setEnabled(listAction->isEnabled());
+        numbering->setEnabled(listAction->isEnabled());
+    };
+    connect(listAction, &QAction::changed, numbering, updateListButtons);
+    updateListButtons();
     const QList<QToolButton *> topRow = {widget.bulletListButton, numbering, widget.decreaseIndent, widget.increaseIndent, widget.changeTextDirection};
     const QList<QToolButton *> bottomRow = {widget.alignLeft, widget.alignCenter, widget.alignRight, widget.alignBlock};
     for (int i = 0; i < topRow.size(); ++i) {
@@ -818,13 +825,18 @@ void SimpleParagraphWidget::setInitialUsedStyles(QVector<int> list)
 void SimpleParagraphWidget::listStyleChanged(int id)
 {
     Q_EMIT doneWithFocus();
-    if (m_blockSignals)
+    KoTextEditor *editor = m_tool->textEditor();
+    if (m_blockSignals || !m_tool->action("format_list")->isEnabled() || !editor || editor->isEditProtected())
         return;
     KoListLevelProperties llp;
 
     if (id >= 1000) {
+        if (id - 1000 >= m_levelLibrary.size())
+            return;
         llp = m_levelLibrary.at(id - 1000);
     } else {
+        if (id < 1 || id > m_recentListFormats.size())
+            return;
         llp = m_recentListFormats.at(id - 1);
         m_recentListFormats.removeAt(id - 1);
     }
@@ -838,7 +850,7 @@ void SimpleParagraphWidget::listStyleChanged(int id)
         widget.bulletListButton->addItem(m_recentChooserAction, generateListLevelPixmap(m_recentListFormats.at(i)), i + 1); // +1 as items are 1 based
     }
     KoTextEditor::ChangeListFlags flags(KoTextEditor::AutoListStyle | KoTextEditor::DontUnsetIfSame);
-    m_tool->textEditor()->setListProperties(llp, flags);
+    editor->setListProperties(llp, flags);
 }
 
 void SimpleParagraphWidget::deleteLevelFormat()

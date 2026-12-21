@@ -773,6 +773,7 @@ void TextTool::createActions()
 
     QAction *action = new QAction(koIcon("format-list-unordered"), i18n("Toggle List or List Level Formatting"), this);
     action->setToolTip(i18n("Toggle list on/off, or change format of current level"));
+    action->setEnabled(false);
     addAction("format_list", action);
 
     action = new QAction(i18n("Increase Font Size"), this);
@@ -1687,8 +1688,10 @@ void TextTool::setShapeData(KoTextShapeData *data)
         disconnect(m_textShapeData, &QObject::destroyed, this, &TextTool::shapeDataRemoved);
     }
     m_textShapeData = data;
-    if (!m_textShapeData)
+    if (!m_textShapeData) {
+        action("format_list")->setEnabled(false);
         return;
+    }
     connect(m_textShapeData, &QObject::destroyed, this, &TextTool::shapeDataRemoved);
     if (docChanged) {
         if (!m_textEditor.isNull()) {
@@ -2899,6 +2902,7 @@ void TextTool::updateActions()
 {
     bool notInAnnotation = !dynamic_cast<AnnotationTextShape *>(m_textShape);
     KoTextEditor *textEditor = m_textEditor.data();
+    action("format_list")->setEnabled(m_textShapeData && textEditor && !textEditor->isEditProtected());
     if (textEditor == nullptr) {
         return;
     }
@@ -4313,6 +4317,7 @@ void TextTool::shapeAddedToCanvas()
 void TextTool::shapeDataRemoved()
 {
     hideMiniToolbar();
+    action("format_list")->setEnabled(false);
     m_textShapeData = nullptr;
     m_textShape = nullptr;
     if (!m_textEditor.isNull() && !m_textEditor.data()->cursor()->isNull()) {
