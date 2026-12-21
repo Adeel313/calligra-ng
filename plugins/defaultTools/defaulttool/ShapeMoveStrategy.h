@@ -18,6 +18,7 @@
 class KoCanvasBase;
 class KoToolBase;
 class KoShape;
+class KoShapeAnchor;
 
 /**
  * Implements the Move action on an object or selected objects.
@@ -51,6 +52,7 @@ private:
     QVector<QPointF> m_newOffsets;
     QPointF m_start, m_diff, m_initialSelectionPosition, m_initialOffset;
     QList<KoShape *> m_selectedShapes;
+    QList<KoShapeAnchor *> m_leftAlignedAnchors;
     KoCanvasBase *m_canvas;
     bool m_dragStarted;
 };

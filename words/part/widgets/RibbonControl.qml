@@ -109,24 +109,29 @@ RowLayout {
             display: !root.presentation.text ? AbstractButton.IconOnly
                 : root.presentation.underIcon ? AbstractButton.TextUnderIcon : AbstractButton.TextBesideIcon
             icon.source: root.presentation.icon
+            readonly property real preferredIconScale: 0.86
             readonly property real iconScale: {
                 const labelHeight = display === AbstractButton.TextUnderIcon && text ? labelMeasure.implicitHeight + spacing : 0
-                const available = Math.max(0, root.height - topPadding - bottomPadding - labelHeight)
-                return root.presentation.iconHeight > 0 ? Math.min(1, available / root.presentation.iconHeight) : 1
+                const availableHeight = Math.max(0, root.height - topPadding - bottomPadding - labelHeight)
+                const labelWidth = display === AbstractButton.TextBesideIcon && text ? labelMeasure.implicitWidth + spacing : 0
+                const availableWidth = Math.max(0, width - leftPadding - rightPadding - labelWidth)
+                const scaleByHeight = root.presentation.iconHeight > 0 ? availableHeight / root.presentation.iconHeight : 1
+                const scaleByWidth = root.presentation.iconWidth > 0 ? availableWidth / root.presentation.iconWidth : 1
+                return Math.max(0, Math.min(preferredIconScale, scaleByHeight, scaleByWidth))
             }
             icon.width: root.presentation.iconWidth * iconScale
             icon.height: root.presentation.iconHeight * iconScale
             icon.color: "transparent"
             implicitHeight: {
                 const labelHeight = labelMeasure.implicitHeight
-                const iconHeight = icon.source.toString() ? root.presentation.iconHeight : 0
+                const iconHeight = icon.source.toString() ? root.presentation.iconHeight * preferredIconScale : 0
                 const contentHeight = display === AbstractButton.TextUnderIcon
                     ? iconHeight + labelHeight + (iconHeight && labelHeight ? spacing : 0)
                     : Math.max(iconHeight, labelHeight)
                 return Math.max(26, contentHeight + 12)
             }
             implicitWidth: {
-                const iconWidth = icon.source.toString() ? root.presentation.iconWidth : 0
+                const iconWidth = icon.source.toString() ? root.presentation.iconWidth * preferredIconScale : 0
                 const labelWidth = labelMeasure.implicitWidth
                 const contentWidth = display === AbstractButton.TextBesideIcon
                     ? iconWidth + labelWidth + (iconWidth && labelWidth ? spacing : 0)

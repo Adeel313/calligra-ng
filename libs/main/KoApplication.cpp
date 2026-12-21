@@ -134,6 +134,21 @@ KoApplication::KoApplication(const QByteArray &nativeMimeType, const QString &wi
     KLocalizedString::setApplicationDomain(aboutData->componentName().toLatin1().data());
     KAboutData::setApplicationData(*aboutData);
 
+#ifdef Q_OS_WIN
+    const QDir executableDir(applicationDirPath());
+    QStringList iconPaths = QIcon::themeSearchPaths();
+    const QString installedIcons = executableDir.absoluteFilePath(QStringLiteral("icons"));
+    if (QDir(installedIcons).exists() && !iconPaths.contains(installedIcons))
+        iconPaths.prepend(installedIcons);
+    const QDir buildRoot(QDir::cleanPath(executableDir.absoluteFilePath(QStringLiteral(".."))));
+    if (buildRoot.exists(QStringLiteral("CMakeCache.txt")) && buildRoot.exists(QStringLiteral("icons"))) {
+        const QString buildIcons = buildRoot.absoluteFilePath(QStringLiteral("icons"));
+        iconPaths.removeAll(buildIcons);
+        iconPaths.prepend(buildIcons);
+    }
+    QIcon::setThemeSearchPaths(iconPaths);
+#endif
+
     QIcon icon = QIcon::fromTheme(windowIconName, windowIcon());
 #ifdef Q_OS_WIN
     const QIcon executableIcon = QFileIconProvider().icon(QFileInfo(applicationFilePath()));

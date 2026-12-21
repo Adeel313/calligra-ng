@@ -84,17 +84,16 @@ int main(int argc, char **argv)
     }
 #ifdef Q_OS_WIN
     BreezeIcons::initIcons();
-    const QDir iconsDir(app.applicationDirPath() + QStringLiteral("/icons"));
     QStringList themes{QStringLiteral("breeze")};
-    for (const QString &theme : {QStringLiteral("oxygen"), QStringLiteral("Papirus"), QStringLiteral("Qogir")}) {
-        if (iconsDir.exists(theme + QStringLiteral("/index.theme"))) {
-            themes.append(theme);
+    for (const QString &theme : {QStringLiteral("oxygen"), QStringLiteral("Papirus"), QStringLiteral("Qogir"), QStringLiteral("WhiteSur")}) {
+        for (const QString &path : QIcon::themeSearchPaths()) {
+            if (QDir(path).exists(theme + QStringLiteral("/index.theme"))) {
+                themes.append(theme);
+                break;
+            }
         }
     }
-    QStringList searchPaths = QIcon::themeSearchPaths();
-    searchPaths.prepend(iconsDir.absolutePath());
-    QIcon::setThemeSearchPaths(searchPaths);
-    const QString selectedTheme = appearance.readEntry("IconTheme", QStringLiteral("breeze"));
+    const QString selectedTheme = appearance.readEntry("IconTheme", QStringLiteral("WhiteSur"));
     QIcon::setFallbackThemeName(QStringLiteral("breeze"));
     QIcon::setThemeName(themes.contains(selectedTheme) ? selectedTheme : themes.first());
     app.setProperty("wordsIconThemes", themes);

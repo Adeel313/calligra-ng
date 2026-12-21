@@ -166,12 +166,9 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_Choice()
         return KoFilter::OK;
     }
 #ifdef DOCXXMLDOCREADER_CPP
-    // Wordprocessing DrawingML groups are not handled by read_drawing.
-    // Keep their VML fallback rather than accepting an empty drawing frame.
-    if (Requires.simplified().split(QLatin1Char(' ')).contains(QLatin1String("wpg"))) {
-        skipCurrentElement();
-        return KoFilter::OK;
-    }
+    // Some producers mark ordinary pictures as requiring Wordprocessing
+    // groups. Check the drawing's payload before selecting the fallback.
+    const bool groupChoice = Requires.simplified().split(QLatin1Char(' ')).contains(QLatin1String("wpg"));
 #endif
     if (Requires != "v") {
         bool parsedPresentationShape = false;
@@ -204,9 +201,13 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_Choice()
             }
 #elif defined DOCXXMLDOCREADER_CPP
             if (qualifiedName() == QLatin1StringView("w:drawing")) {
-                TRY_READ(drawing)
-                parsedPresentationShape = true;
-            } else if (qualifiedName() == QLatin1StringView("w:pict")) {
+                bool picture = false;
+                const auto status = read_drawing(groupChoice ? &picture : nullptr);
+                if (status != KoFilter::OK) {
+                    return status;
+                }
+                parsedPresentationShape |= !groupChoice || picture;
+            } else if (!groupChoice && qualifiedName() == QLatin1StringView("w:pict")) {
                 TRY_READ(pict)
                 parsedPresentationShape = true;
             } else {

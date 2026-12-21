@@ -303,7 +303,7 @@ void DocxDrawReaderBackend::beginFrame(const KoXmlStreamAttributes &attributes)
     }
     const qreal width = KoUnit::parseValue(attributes.value(QStringLiteral("svg:width")).toString(), 144.0);
     const qreal height = KoUnit::parseValue(attributes.value(QStringLiteral("svg:height")).toString(), 96.0);
-    m_frameSize = QSizeF(qMax<qreal>(1.0, width), qMax<qreal>(1.0, height));
+    m_frameSize = QSizeF(width, height);
     // The anchor type, not a nonzero position, determines whether an image
     // is floating. Valid floating images are often positioned at (0, 0).
     m_frameFloating = attributes.value(QStringLiteral("text:anchor-type")) != QLatin1StringView("as-char");
@@ -823,8 +823,8 @@ void DocxDrawReaderBackend::writeDrawing(const EmbeddedImage &image, bool chart,
         }
         return;
     }
-    const qint64 cx = qMax<qint64>(12700, qRound64(m_frameSize.width() * EmusPerPoint));
-    const qint64 cy = qMax<qint64>(12700, qRound64(m_frameSize.height() * EmusPerPoint));
+    const qint64 cx = qMax<qint64>(1, qRound64(m_frameSize.width() * EmusPerPoint));
+    const qint64 cy = qMax<qint64>(1, qRound64(m_frameSize.height() * EmusPerPoint));
     KoXmlWriter *writer = m_context->m_documentWriter;
     const int drawingId = m_nextDrawingId++;
 

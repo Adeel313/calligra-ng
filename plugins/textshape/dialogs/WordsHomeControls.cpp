@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.0-or-later
 
 #include "WordsHomeControls.h"
+
+#include <KoRibbonIcons.h>
 #include "StylesModel.h"
 
 #include <KoParagraphStyle.h>
@@ -132,7 +134,7 @@ public:
         if (!valid || index < 0 || index >= buttons.size() || !buttons[index]) {
             return {};
         }
-        const QPixmap icon = buttons[index]->icon().pixmap(requested.isValid() ? requested : QSize(20, 20));
+        const QPixmap icon = KoRibbonIcons::fitArtwork(buttons[index]->icon(), requested.isEmpty() ? QSize(23, 23) : requested);
         if (size) {
             *size = icon.size();
         }

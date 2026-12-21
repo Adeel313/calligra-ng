@@ -164,7 +164,7 @@ private:
         setMenu(action->menu());
         setPopupMode(action->menu() ? QToolButton::InstantPopup : QToolButton::DelayedPopup);
         if (action->icon().isNull()) {
-            setIcon(QIcon::fromTheme(QStringLiteral("applications-office")));
+            setIcon(KoRibbonIcons::fromTheme(QStringLiteral("applications-office")));
         }
     }
 
@@ -300,7 +300,7 @@ QWidget *addGroup(QWidget *page, const QString &title, const QList<QAction *> &a
                 button->setProperty("ribbonCompactable", true);
             }
             if (button->icon().isNull()) {
-                button->setIcon(QIcon::fromTheme(QStringLiteral("applications-office")));
+                button->setIcon(KoRibbonIcons::fromTheme(QStringLiteral("applications-office")));
             }
             control = button;
         }
@@ -545,7 +545,7 @@ void populateSheetsInsert(KoView *view, KoCanvasBase *canvas, QWidget *page)
     // Office puts text boxes and equations in their own groups. Calligra
     // reaches both through the shape tool, so expose them as real commands.
     addShapeCommand(view, canvas, QStringLiteral("insert_textbox"), i18n("Text Box"),
-                    QStringLiteral("TextShapeID"), QIcon::fromTheme(QStringLiteral("insert-text")),
+                    QStringLiteral("TextShapeID"), KoRibbonIcons::fromTheme(QStringLiteral("insert-text")),
                     i18n("Insert a text box"));
     addShapeCommand(view, canvas, QStringLiteral("insert_equation"), i18n("Equation"),
                     QStringLiteral("FormulaShapeID"), KoRibbonIcons::forCommand(QStringLiteral("functions")),
@@ -944,7 +944,7 @@ void populateStage(KoView *view, KoCanvasBase *canvas, const QList<Page> &pages)
         const QString toolId = QLatin1String(command.id);
         QAction *action = findAction(view, toolId);
         if (!action && KoToolManager::instance()->toolById(canvas, toolId)) {
-            action = new QAction(QIcon::fromTheme(QLatin1String(command.icon)), command.text, view);
+            action = new QAction(KoRibbonIcons::fromTheme(QLatin1String(command.icon)), command.text, view);
             view->actionCollection()->addAction(toolId, action);
             QObject::connect(action, &QAction::triggered, view, [canvas, toolId] {
                 KoToolManager::instance()->switchToolRequested(toolId);
@@ -962,7 +962,7 @@ void populateStage(KoView *view, KoCanvasBase *canvas, const QList<Page> &pages)
             // Prefer the bundled, colour-tinted ribbon icon and fall back to
             // the desktop theme when the symbol set has no match.
             const QIcon icon = KoAppRibbon::commandIcon(action->objectName());
-            action->setIcon(icon.isNull() ? QIcon::fromTheme(QLatin1String(command.icon), action->icon()) : icon);
+            action->setIcon(icon.isNull() ? KoRibbonIcons::fromTheme(QLatin1String(command.icon), action->icon()) : icon);
         }
     }
     const auto page = [&](const char *id) -> QWidget * {
@@ -1236,7 +1236,7 @@ void populate(KoView *view, KoCanvasBase *canvas, const QList<Page> &pages, QWid
                     continue;
                 QIcon toolIcon = KoRibbonIcons::forCommand(icons[i]);
                 if (toolIcon.isNull()) {
-                    toolIcon = QIcon::fromTheme(themeIcons[i]);
+                    toolIcon = KoRibbonIcons::fromTheme(themeIcons[i]);
                 }
                 auto *action = new QAction(toolIcon, titles[i], view);
                 const QString toolId = tools[i];
@@ -1327,7 +1327,7 @@ void KoAppRibbon::configure(KoModeBoxFactory &factory, KoView *view, KoCanvasBas
     if (qApp->property("headlessPdfExport").toBool()) {
         return;
     }
-    auto *imageAction = new QAction(QIcon::fromTheme(QStringLiteral("insert-image")), i18n("Insert Image"), view);
+    auto *imageAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("insert-image")), i18n("Insert Image"), view);
     view->actionCollection()->addAction(QStringLiteral("insert_picture"), imageAction);
     imageAction->setEnabled(view->koDocument()->isReadWrite());
     QObject::connect(imageAction, &QAction::triggered, view, [view, canvas] {
@@ -1401,7 +1401,7 @@ void KoAppRibbon::configure(KoModeBoxFactory &factory, KoView *view, KoCanvasBas
     };
     QWidget *home = nullptr;
     if (!spreadsheet) {
-        auto *textBox = new QAction(QIcon::fromTheme(QStringLiteral("insert-text")), i18n("Text Box"), view);
+        auto *textBox = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("insert-text")), i18n("Text Box"), view);
         view->actionCollection()->addAction(QStringLiteral("stage_insert_textbox"), textBox);
         QObject::connect(textBox, &QAction::triggered, view, [view, canvas] {
             if (!view->koDocument()->isReadWrite()) {
@@ -1725,7 +1725,7 @@ void KoAppRibbon::configure(KoModeBoxFactory &factory, KoView *view, KoCanvasBas
     searchButton->setAutoRaise(true);
     layout->addWidget(searchButton);
     auto *settings = new QToolButton(trailing);
-    settings->setIcon(KoRibbonIcons::forThemeIcon(QStringLiteral("configure"), QIcon::fromTheme(QStringLiteral("application-menu"))));
+    settings->setIcon(KoRibbonIcons::forThemeIcon(QStringLiteral("configure"), KoRibbonIcons::fromTheme(QStringLiteral("application-menu"))));
     settings->setToolTip(i18n("Settings"));
     settings->setAccessibleName(i18n("Settings"));
     settings->setAutoRaise(true);

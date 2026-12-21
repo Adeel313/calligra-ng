@@ -40,6 +40,7 @@
 #include <KoShapeRubberSelectStrategy.h>
 #include <KoSnapGuide.h>
 #include <KoStrokeConfigWidget.h>
+#include <KoTextShapeDataBase.h>
 #include <KoToolManager.h>
 #include <KoToolSelection.h>
 #include <commands/KoShapeCreateCommand.h>
@@ -921,14 +922,19 @@ QStringList DefaultTool::supportedPasteMimeTypes() const
     return list;
 }
 
-KoSelection *DefaultTool::koSelection()
+bool DefaultTool::wantsMousePressAt(const QPointF &documentPoint) const
+{
+    return handleAt(documentPoint) != KoFlake::NoHandle;
+}
+
+KoSelection *DefaultTool::koSelection() const
 {
     Q_ASSERT(canvas());
     Q_ASSERT(canvas()->shapeManager());
     return canvas()->shapeManager()->selection();
 }
 
-KoFlake::SelectionHandle DefaultTool::handleAt(const QPointF &point, bool *innerHandleMeaning)
+KoFlake::SelectionHandle DefaultTool::handleAt(const QPointF &point, bool *innerHandleMeaning) const
 {
     // check for handles in this order; meaning that when handles overlap the one on top is chosen
     static const KoFlake::SelectionHandle handleOrder[] = {KoFlake::BottomRightHandle,
@@ -970,7 +976,7 @@ KoFlake::SelectionHandle DefaultTool::handleAt(const QPointF &point, bool *inner
     return KoFlake::NoHandle;
 }
 
-void DefaultTool::recalcSelectionBox()
+void DefaultTool::recalcSelectionBox() const
 {
     if (koSelection()->count() == 0)
         return;
@@ -1332,7 +1338,9 @@ KoInteractionStrategy *DefaultTool::createStrategy(KoPointerEvent *event)
     KoShape *shape = shapeManager->shapeAt(event->point, selectNextInStack ? KoFlake::NextUnselected : KoFlake::ShapeOnTop);
     if (shape && !selectMultiple && !selectNextInStack && !select->isSelected(shape)) {
         KoShape *selected = shapeManager->shapeAt(event->point, KoFlake::Selected);
-        if (selected && dynamic_cast<KoShapeGroup *>(selected->parent())) {
+        if (selected && selected->shapeId() == QLatin1String("PictureShape") && qobject_cast<KoTextShapeDataBase *>(shape->userData())) {
+            shape = selected;
+        } else if (selected && dynamic_cast<KoShapeGroup *>(selected->parent())) {
             for (const KoShape *ancestor = selected->parent(); ancestor; ancestor = ancestor->parent()) {
                 if (ancestor == shape) {
                     shape = selected;

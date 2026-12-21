@@ -6,7 +6,7 @@ import QtQuick.Controls.Basic as Basic
 Basic.Button {
     id: button
     property url imageSource
-    property int imageSize: 18
+    property int imageSize: 23
     property bool stacked: false
     property bool showLabel: true
     property bool dropdown: false

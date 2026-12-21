@@ -408,6 +408,14 @@ private:
     TextShape *m_textShape; // where caret of m_textEditor currently is
     KoTextShapeData *m_textShapeData; // where caret of m_textEditor currently is
     QPointer<KoTextEditor> m_textEditor;
+    void updateWordCompletion();
+    void dismissWordCompletion();
+    void showWordCompletion();
+    QStringList m_wordCompletions;
+    int m_wordCompletionIndex = 0;
+    int m_wordCompletionPrefixLength = 0;
+    int m_wordCompletionPosition = -1;
+    int m_wordCompletionRevision = -1;
     QPointer<KoTextEditor> m_oldTextEditor;
     KoChangeTracker *m_changeTracker;
     KoUnit m_unit;

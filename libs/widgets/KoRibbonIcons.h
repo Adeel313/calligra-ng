@@ -17,6 +17,12 @@
  */
 namespace KoRibbonIcons
 {
+/// Look up a desktop icon, using the Words ribbon cache when enabled.
+KOWIDGETS_EXPORT QIcon fromTheme(const QString &name, const QIcon &fallback = QIcon());
+
+/// Render the visible artwork of a themed icon into a ribbon image box.
+KOWIDGETS_EXPORT QPixmap fitArtwork(const QIcon &icon, const QSize &size);
+
 /// Icon of a ribbon command (action object name) or of a symbol file name.
 KOWIDGETS_EXPORT QIcon forCommand(const QString &name);
 

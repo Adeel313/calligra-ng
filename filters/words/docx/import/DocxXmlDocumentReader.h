@@ -140,7 +140,8 @@ protected:
     KoFilter::ConversionStatus read_del();
     KoFilter::ConversionStatus read_ins();
     KoFilter::ConversionStatus read_delText();
-    KoFilter::ConversionStatus read_drawing();
+    KoFilter::ConversionStatus read_drawing(bool *pictureChoice = nullptr);
+    bool *m_pictureChoice = nullptr;
     KoFilter::ConversionStatus read_wsp();
     bool m_nativeWordShape = false;
     KoFilter::ConversionStatus read_ptab();

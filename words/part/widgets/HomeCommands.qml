@@ -39,7 +39,7 @@ GridLayout {
                 showLabel: entry.modelData.large || entry.modelData.showLabel
                 leading: homeCommandSingleColumn
                 imageSource: entry.modelData.iconUrl
-                imageSize: entry.modelData.large ? 27 : 18
+                imageSize: entry.modelData.large ? 24 : 18
                 checkable: entry.command && entry.command.checkable
                 checked: entry.command && entry.command.checked
                 RibbonToolTip {

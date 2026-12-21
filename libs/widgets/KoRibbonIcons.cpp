@@ -3,15 +3,174 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QDataStream>
+#include <QDateTime>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
+#include <QIconEngine>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
+#include <QPixmapCache>
+#include <QSaveFile>
 #include <QStandardPaths>
+#include <QStyle>
+#include <QTimer>
+#include <QUrl>
 
 namespace
 {
+class RibbonIconCache
+{
+public:
+    RibbonIconCache()
+    {
+        const QString theme = QIcon::themeName();
+        const QString fallback = QIcon::fallbackThemeName();
+        const QStringList paths = QIcon::themeSearchPaths();
+        signature = {QStringLiteral("1"), QString::fromLatin1(qVersion()), qApp->applicationVersion(), theme, fallback};
+        signature += paths;
+        signature += QIcon::fallbackSearchPaths();
+        for (const QString &path : paths) {
+            for (const QString &name : {theme, fallback, QStringLiteral("hicolor")}) {
+                const QFileInfo index(QDir(path).filePath(name + QStringLiteral("/index.theme")));
+                signature.append(QString::number(index.lastModified().toMSecsSinceEpoch()));
+            }
+        }
+
+        const QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        if (!cacheDir.isEmpty()) {
+            fileName = QDir(cacheDir).filePath(QStringLiteral("ribbon-icons-%1.dat").arg(QString::fromLatin1(QUrl::toPercentEncoding(theme))));
+            QFile file(fileName);
+            if (file.open(QIODevice::ReadOnly) && file.size() < 16 * 1024 * 1024) {
+                QDataStream stream(&file);
+                stream.setVersion(QDataStream::Qt_6_0);
+                QStringList storedSignature;
+                stream >> storedSignature;
+                if (storedSignature == signature) {
+                    stream >> present >> pixmaps >> bundledIcons;
+                    if (stream.status() != QDataStream::Ok) {
+                        present.clear();
+                        pixmaps.clear();
+                        bundledIcons.clear();
+                    }
+                }
+            }
+        }
+        timer.setSingleShot(true);
+        timer.setInterval(1000);
+        QObject::connect(&timer, &QTimer::timeout, qApp, [this] { save(); });
+        QObject::connect(qApp, &QCoreApplication::aboutToQuit, &timer, [this] { save(); });
+    }
+
+    QIcon resolve(const QString &name)
+    {
+        auto it = resolved.constFind(name);
+        if (it != resolved.constEnd()) {
+            return *it;
+        }
+        const QIcon result = QIcon::fromTheme(name);
+        resolved.insert(name, result);
+        if (!present.contains(name) || present.value(name) != !result.isNull()) {
+            present.insert(name, !result.isNull());
+            changed();
+        }
+        return result;
+    }
+
+    void changed()
+    {
+        if (!fileName.isEmpty()) {
+            dirty = true;
+            timer.start();
+        }
+    }
+
+    QHash<QString, bool> present;
+    QHash<QString, QPixmap> pixmaps;
+    QHash<QString, QIcon> icons;
+    QHash<QString, QIcon> bundledIcons;
+
+private:
+    void save()
+    {
+        if (!dirty || !QDir().mkpath(QFileInfo(fileName).absolutePath())) {
+            return;
+        }
+        QSaveFile file(fileName);
+        if (!file.open(QIODevice::WriteOnly)) {
+            return;
+        }
+        QDataStream stream(&file);
+        stream.setVersion(QDataStream::Qt_6_0);
+        stream << signature << present << pixmaps << bundledIcons;
+        if (stream.status() == QDataStream::Ok && file.commit()) {
+            dirty = false;
+        }
+    }
+
+    QHash<QString, QIcon> resolved;
+    QStringList signature;
+    QString fileName;
+    QTimer timer;
+    bool dirty = false;
+};
+
+RibbonIconCache &ribbonIconCache()
+{
+    static RibbonIconCache cache;
+    return cache;
+}
+
+class CachedThemeIcon final : public QIconEngine
+{
+public:
+    explicit CachedThemeIcon(const QString &name)
+        : m_name(name)
+    {
+    }
+
+    QIconEngine *clone() const override { return new CachedThemeIcon(m_name); }
+    QString iconName() override { return m_name; }
+    bool isNull() override { return false; }
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override { return scaledPixmap(size, mode, state, 1); }
+
+    QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state, qreal scale) override
+    {
+        const QPalette palette = QApplication::palette();
+        const QString key = QStringLiteral("%1|%2x%3|%4|%5|%6|%7|%8|%9")
+                                .arg(m_name).arg(size.width()).arg(size.height()).arg(scale, 0, 'g', 10).arg(int(mode)).arg(int(state))
+                                .arg(QApplication::style()->objectName()).arg(palette.windowText().color().rgba()).arg(palette.highlight().color().rgba());
+        auto &cache = ribbonIconCache();
+        const auto found = cache.pixmaps.constFind(key);
+        if (found != cache.pixmaps.constEnd()) {
+            QPixmap result = *found;
+            result.setDevicePixelRatio(scale);
+            return result;
+        }
+        const QPixmap result = cache.resolve(m_name).pixmap(size, scale, mode, state);
+        if (!result.isNull() && result.width() <= 256 && result.height() <= 256 && cache.pixmaps.size() < 4096) {
+            cache.pixmaps.insert(key, result);
+            cache.changed();
+        }
+        return result;
+    }
+
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override
+    {
+        const QPixmap result = scaledPixmap(rect.size(), mode, state, painter->device()->devicePixelRatioF());
+        if (!result.isNull()) {
+            const QSize size = result.size().scaled(rect.size(), Qt::KeepAspectRatio);
+            painter->drawPixmap(QRect(rect.topLeft() + QPoint((rect.width() - size.width()) / 2, (rect.height() - size.height()) / 2), size), result);
+        }
+    }
+
+private:
+    QString m_name;
+};
+
 // Fluent Regular covers shared commands. Material Symbols and the desktop
 // theme supply the remaining commands.
 QIcon bundledIcon(const QString &name)
@@ -115,7 +274,9 @@ QIcon coloredIcon(const QString &name)
     if (!tint.isValid()) {
         tint = qApp ? QApplication::palette().color(QPalette::WindowText) : QColor(Qt::black);
     }
-    static QHash<QString, QIcon> cache;
+    static QHash<QString, QIcon> sessionCache;
+    RibbonIconCache *persistent = qApp && qApp->property("useDesktopRibbonIcons").toBool() ? &ribbonIconCache() : nullptr;
+    auto &cache = persistent ? persistent->bundledIcons : sessionCache;
     const QString key = name + QLatin1Char('#') + QString::number(tint.rgba(), 16);
     const auto cached = cache.constFind(key);
     if (cached != cache.constEnd()) {
@@ -143,6 +304,9 @@ QIcon coloredIcon(const QString &name)
         }
     }
     cache.insert(key, result);
+    if (persistent) {
+        persistent->changed();
+    }
     return result;
 }
 
@@ -578,29 +742,16 @@ const QHash<QString, QString> &commandIconTable()
 
 QIcon desktopThemeIcon(const QString &name)
 {
-    // Ribbon refreshes revisit the same commands. Cache misses too, since
-    // looking up an absent icon can visit every directory in a disk theme.
-    struct Theme {
-        QString name;
-        QString fallbackName;
-        QStringList searchPaths;
-        QStringList fallbackPaths;
-        bool operator==(const Theme &) const = default;
-    };
-    const Theme theme{QIcon::themeName(), QIcon::fallbackThemeName(), QIcon::themeSearchPaths(), QIcon::fallbackSearchPaths()};
-    static Theme cachedTheme;
-    static QHash<QString, QIcon> icons;
-    if (theme != cachedTheme) {
-        cachedTheme = theme;
-        icons.clear();
+    auto &cache = ribbonIconCache();
+    const auto cached = cache.icons.constFind(name);
+    if (cached != cache.icons.constEnd()) {
+        return *cached;
     }
-    const auto cached = icons.constFind(name);
-    if (cached != icons.constEnd()) {
-        return cached.value();
+    if (!cache.present.contains(name)) {
+        cache.resolve(name);
     }
-    const QIcon icon = QIcon::fromTheme(name);
-    const QIcon result = icon.isNull() ? QIcon() : icon;
-    icons.insert(name, result);
+    const QIcon result = cache.present.value(name) ? QIcon(new CachedThemeIcon(name)) : QIcon();
+    cache.icons.insert(name, result);
     return result;
 }
 
@@ -640,6 +791,46 @@ QIcon desktopCommandIcon(const QString &name)
 
 namespace KoRibbonIcons
 {
+QPixmap fitArtwork(const QIcon &icon, const QSize &size)
+{
+    const QString key = QStringLiteral("ribbon-artwork:%1:%2x%3").arg(icon.cacheKey()).arg(size.width()).arg(size.height());
+    QPixmap pixmap;
+    if (QPixmapCache::find(key, &pixmap)) {
+        return pixmap;
+    }
+    const QImage image = icon.pixmap(size * 2, 1.0).toImage().convertToFormat(QImage::Format_ARGB32);
+    QRect artwork;
+    for (int y = 0; y < image.height(); ++y) {
+        const auto *row = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+        for (int x = 0; x < image.width(); ++x) {
+            if (qAlpha(row[x]) > 8) {
+                artwork |= QRect(x, y, 1, 1);
+            }
+        }
+    }
+    if (artwork.isEmpty()) {
+        return {};
+    }
+    const QSize innerSize = (size - QSize(2, 2)).expandedTo(QSize(1, 1));
+    const QImage fitted = image.copy(artwork).scaled(innerSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    pixmap = QPixmap(size);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.drawImage(QPoint((size.width() - fitted.width()) / 2, (size.height() - fitted.height()) / 2), fitted);
+    painter.end();
+    QPixmapCache::insert(key, pixmap);
+    return pixmap;
+}
+
+QIcon fromTheme(const QString &name, const QIcon &fallback)
+{
+    if (!qApp || !qApp->property("useDesktopRibbonIcons").toBool()) {
+        return QIcon::fromTheme(name, fallback);
+    }
+    const QIcon icon = desktopThemeIcon(name);
+    return icon.isNull() ? fallback : icon;
+}
+
 QIcon forCommand(const QString &name)
 {
     if (name.isEmpty()) {
@@ -675,6 +866,6 @@ QIcon forThemeIcon(const QString &themeName, const QIcon &fallback)
             return icon;
         }
     }
-    return fallback.isNull() ? QIcon::fromTheme(themeName) : fallback;
+    return fallback.isNull() ? fromTheme(themeName) : fallback;
 }
 }

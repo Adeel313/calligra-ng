@@ -135,7 +135,7 @@ private:
      *
      * The table and its contents are placed in a new shape.
      */
-    void loadTable(const KoXmlElement &element, QTextCursor &cursor);
+    void loadTable(const KoXmlElement &element, QTextCursor &cursor, bool paragraphInUse = false);
 
     /**
      * Loads a table column

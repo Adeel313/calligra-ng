@@ -30,6 +30,36 @@
 #include <commands/ChangeAnchorPropertiesCommand.h>
 #include <commands/KoShapeMoveCommand.h>
 
+static bool isFloatingOverlay(const KoShape *shape)
+{
+    const KoShapeAnchor *anchor = shape->anchor();
+    return shape->textRunAroundSide() == KoShape::RunThrough && anchor && anchor->anchorType() != KoShapeAnchor::AnchorAsCharacter;
+}
+
+class MoveAlignedShapesCommand final : public KoShapeMoveCommand
+{
+public:
+    using KoShapeMoveCommand::KoShapeMoveCommand;
+
+    void redo() override
+    {
+        for (KoShapeAnchor *anchor : leftAlignedAnchors) {
+            anchor->setHorizontalPos(KoShapeAnchor::HFromLeft);
+        }
+        KoShapeMoveCommand::redo();
+    }
+
+    void undo() override
+    {
+        for (KoShapeAnchor *anchor : leftAlignedAnchors) {
+            anchor->setHorizontalPos(KoShapeAnchor::HLeft);
+        }
+        KoShapeMoveCommand::undo();
+    }
+
+    QList<KoShapeAnchor *> leftAlignedAnchors;
+};
+
 /**
  * An image inserted into a header or footer lives in the text document of that
  * header/footer.  Its anchor points into that document.
@@ -158,7 +188,7 @@ void ShapeMoveStrategy::handleMouseMove(const QPointF &point, Qt::KeyboardModifi
             diff.setX(0);
         else
             diff.setY(0);
-    } else {
+    } else if (m_selectedShapes.size() != 1 || !isFloatingOverlay(m_selectedShapes.first())) {
         QPointF positionToSnap = point + m_initialOffset;
         tool()->canvas()->updateCanvas(tool()->canvas()->snapGuide()->boundingRect());
         QPointF snappedPosition = tool()->canvas()->snapGuide()->snap(positionToSnap, modifiers);
@@ -238,15 +268,27 @@ void ShapeMoveStrategy::moveSelection()
     int i = 0;
     foreach (KoShape *shape, m_selectedShapes) {
         QPointF target = m_previousPositions.at(i) + m_diff;
-        // A shape belonging to a header or footer can be dragged around inside
-        // it, but it must not leave the header/footer area.
+        // A floating overlay can extend beyond its owning header or footer.
+        // Shapes that wrap text stay within the frame on frame-relative axes.
         QRectF limit;
-        if (headerFooterLimit(shape, &limit)) {
+        if (shape->textRunAroundSide() != KoShape::RunThrough && headerFooterLimit(shape, &limit)) {
             const QSizeF size = shape->boundingRect().size();
-            target.setX(qBound(limit.left(), target.x(), qMax(limit.left(), limit.right() - size.width())));
-            target.setY(qBound(limit.top(), target.y(), qMax(limit.top(), limit.bottom() - size.height())));
+            const KoShapeAnchor *anchor = shape->anchor();
+            if (anchor->horizontalRel() != KoShapeAnchor::HPage) {
+                target.setX(qBound(limit.left(), target.x(), qMax(limit.left(), limit.right() - size.width())));
+            }
+            if (anchor->verticalRel() != KoShapeAnchor::VPage) {
+                target.setY(qBound(limit.top(), target.y(), qMax(limit.top(), limit.bottom() - size.height())));
+            }
         }
         QPointF delta = target - shape->position();
+        KoShapeAnchor *anchor = shape->anchor();
+        if (isFloatingOverlay(shape) && anchor->horizontalPos() == KoShapeAnchor::HLeft && !qFuzzyIsNull(delta.x())) {
+            // Left alignment uses the same origin but ignores the stored x offset.
+            m_leftAlignedAnchors.append(anchor);
+            anchor->setHorizontalPos(KoShapeAnchor::HFromLeft);
+            anchor->setOffset(QPointF(0, anchor->offset().y()));
+        }
         if (shape->parent()) {
             shape->parent()->model()->proposeMove(shape, delta);
         }
@@ -256,13 +298,12 @@ void ShapeMoveStrategy::moveSelection()
         shape->update();
         shape->setPosition(newPos);
         shape->update();
-        if (shape->anchor()) {
+        if (anchor) {
             // The layout re-derives the position of an anchored shape from
             // its anchor offset, so a position-only change would be undone
             // on the next relayout (and be lost on save).  Apply the same
             // delta to the offset; KoShapeMoveCommand already stores and
             // restores both values for undo/redo.
-            KoShapeAnchor *anchor = shape->anchor();
             QPointF offset = anchor->offset() + delta;
             if (isHeaderFooterAnchor(anchor)) {
                 // Layout can clamp an imported/stale offset back onto the
@@ -286,9 +327,6 @@ void ShapeMoveStrategy::moveSelection()
 
 KUndo2Command *ShapeMoveStrategy::createCommand()
 {
-    if (m_diff.x() == 0 && m_diff.y() == 0) {
-        return nullptr;
-    }
     // get the shapes that has actually been moved
     QVector<QPointF> oldPositions;
     QVector<QPointF> newPositions;
@@ -301,17 +339,20 @@ KUndo2Command *ShapeMoveStrategy::createCommand()
             movedShapes << shape;
             oldPositions << m_previousPositions.at(i);
             newPositions << m_newPositions.at(i);
-            if (shape->anchor()) {
-                oldOffsets << m_previousOffsets.at(i);
-                newOffsets << m_newOffsets.at(i);
-            }
+            oldOffsets << m_previousOffsets.at(i);
+            newOffsets << m_newOffsets.at(i);
+        } else if (m_leftAlignedAnchors.removeOne(shape->anchor())) {
+            shape->anchor()->setHorizontalPos(KoShapeAnchor::HLeft);
+            shape->anchor()->setOffset(m_previousOffsets.at(i));
         }
     }
     if (movedShapes.isEmpty()) {
         return nullptr;
     }
     tool()->canvas()->snapGuide()->reset();
-    return new KoShapeMoveCommand(movedShapes, oldPositions, newPositions, oldOffsets, newOffsets);
+    auto *command = new MoveAlignedShapesCommand(movedShapes, oldPositions, newPositions, oldOffsets, newOffsets);
+    command->leftAlignedAnchors = m_leftAlignedAnchors;
+    return command;
 }
 
 void ShapeMoveStrategy::finishInteraction(Qt::KeyboardModifiers modifiers)

@@ -4298,6 +4298,16 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_graphicData()
 {
     READ_PROLOGUE
 
+#ifdef DOCXXMLDOCREADER_CPP
+    if (m_pictureChoice) {
+        *m_pictureChoice = attributes().value(QLatin1StringView("uri")) == QLatin1StringView("http://schemas.openxmlformats.org/drawingml/2006/picture");
+        if (!*m_pictureChoice) {
+            skipCurrentElement();
+            return KoFilter::OK;
+        }
+    }
+#endif
+
     // TODO: Is it possible to have a group of graphic objects in a chart?
     // It's possible in case of a diagram.
     m_context->graphicObjectIsGroup = false;

@@ -148,12 +148,12 @@ void KWCanvas::mouseMoveEvent(QMouseEvent *e)
     m_toolProxy->mouseMoveEvent(e, viewToDocument(e->position() + m_documentOffset));
 }
 
-KoShape *KWCanvas::groupedObjectAt(const QPointF &point, KoShape *topShape, bool ignorePageText)
+KoShape *KWCanvas::objectThroughPageTextAt(const QPointF &point, KoShape *topShape, bool ignorePageText)
 {
     if (!topShape || !document()->isReadWrite()) {
         return nullptr;
     }
-    if (dynamic_cast<KoShapeGroup *>(topShape->parent())) {
+    if (topShape->shapeId() == QLatin1String("PictureShape") || dynamic_cast<KoShapeGroup *>(topShape->parent())) {
         return topShape;
     }
 
@@ -165,17 +165,25 @@ KoShape *KWCanvas::groupedObjectAt(const QPointF &point, KoShape *topShape, bool
 
     auto shapes = shapeManager()->shapesAt(QRectF(point - QPointF(0.1, 0.1), QSizeF(0.2, 0.2)), true);
     std::sort(shapes.begin(), shapes.end(), KoShape::compareShapeZIndex);
-    KoShape *groupedHit = nullptr;
+    KoShape *objectHit = nullptr;
     for (auto it = shapes.crbegin(); it != shapes.crend(); ++it) {
         KoShape *shape = *it;
-        if (!dynamic_cast<KoShapeGroup *>(shape->parent()) || !shape->isSelectable() || !shape->hitTest(point)) {
+        if (!shape->isSelectable() || !shape->hitTest(point)) {
             continue;
         }
-        groupedHit = shape;
-        break;
+        const bool picture = shape->shapeId() == QLatin1String("PictureShape");
+        if (picture || dynamic_cast<KoShapeGroup *>(shape->parent())) {
+            const auto *owner = picture && shape->parent() ? document()->frameOfShape(shape->parent()) : nullptr;
+            auto *frameSet = owner ? dynamic_cast<KWTextFrameSet *>(KWFrameSet::from(owner->shape())) : nullptr;
+            if (frameSet && Words::isHeaderFooter(frameSet)) {
+                return shape;
+            }
+            objectHit = shape;
+            break;
+        }
     }
-    if (!groupedHit || ignorePageText) {
-        return groupedHit;
+    if (!objectHit || ignorePageText) {
+        return objectHit;
     }
 
     // A page text frame covers blank space as well as the text.
@@ -185,7 +193,7 @@ KoShape *KWCanvas::groupedObjectAt(const QPointF &point, KoShape *topShape, bool
     const int position = area ? area->hitTest(textPoint, Qt::ExactHit).position : -1;
     const QTextBlock block = textData->document()->findBlock(position);
     const QTextLine line = block.isValid() && block.layout() ? block.layout()->lineForTextPosition(position - block.position()) : QTextLine();
-    return line.isValid() && line.naturalTextRect().contains(textPoint) ? nullptr : groupedHit;
+    return line.isValid() && line.naturalTextRect().contains(textPoint) ? nullptr : objectHit;
 }
 
 void KWCanvas::mousePressEvent(QMouseEvent *e)
@@ -207,19 +215,21 @@ void KWCanvas::mousePressEvent(QMouseEvent *e)
             || activeTool == QLatin1String("CreatePathTool") || activeTool == QLatin1String("ConnectionTool");
         if (!drawingToolActive) {
             const bool selectObject = e->modifiers().testFlag(Qt::AltModifier);
-            if (!(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier)) && m_view->startEditingHeaderFooterAt(documentPoint, false)) {
+            KoShape *member = objectThroughPageTextAt(documentPoint, hitShape, selectObject);
+            const bool pictureHit = member && member->shapeId() == QLatin1String("PictureShape");
+            if (!pictureHit && !(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier))
+                && m_view->startEditingHeaderFooterAt(documentPoint, false)) {
                 m_headerFooterClick = true;
                 e->accept();
                 return;
             }
-            KoShape *textTarget = selectObject ? nullptr : textBoxAt(documentPoint);
+            KoShape *textTarget = selectObject || pictureHit ? nullptr : textBoxAt(documentPoint);
             const bool extendSelection = e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
             const bool editingTarget = activeTool == QLatin1String("TextToolFactory_ID") && selectedShapes.size() == 1 && selectedShapes.first() == textTarget;
             if ((!extendSelection || editingTarget) && editTextBox(textTarget)) {
                 m_toolProxy->mousePressEvent(e, documentPoint);
                 return;
             }
-            KoShape *member = groupedObjectAt(documentPoint, hitShape, selectObject);
             if (member && !extendSelection) {
                 if (selectedShapes.size() != 1 || selectedShapes.first() != member) {
                     KoSelection *selection = shapeManager()->selection();

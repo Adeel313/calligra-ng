@@ -1457,6 +1457,7 @@ QString KoShape::saveStyle(KoGenStyle &style, KoShapeSavingContext &context) con
         break;
     case RunThrough:
         wrap = "run-through";
+        style.addProperty("style:run-through", d->runThrough > 0 ? "foreground" : "background", KoGenStyle::GraphicType);
         break;
     }
     style.addProperty("style:wrap", wrap, KoGenStyle::GraphicType);

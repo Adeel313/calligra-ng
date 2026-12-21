@@ -624,7 +624,7 @@ static void populateRibbonGroups(QWidget *page,
             if (compactStack || clipboard || navigation || iconStack || page->objectName() == QLatin1String("insertRibbonPage")) {
                 QIcon icon = KoRibbonIcons::forCommand(actionName);
                 if (compactStack && actionName == QLatin1String("convert-to-path")) {
-                    icon = QIcon::fromTheme(QStringLiteral("format-convert-to-path"), icon);
+                    icon = KoRibbonIcons::fromTheme(QStringLiteral("format-convert-to-path"), icon);
                 }
                 if (!icon.isNull()) {
                     button->setProperty("ribbonCommandIcon", icon);
@@ -643,7 +643,7 @@ static void populateRibbonGroups(QWidget *page,
                     {QStringLiteral("insert_footer"), QStringLiteral("insert-text-frame")},
                     {QStringLiteral("insert_variable"), QStringLiteral("insert-text")},
                 };
-                button->setIcon(QIcon::fromTheme(commandIcons.value(actionName, QStringLiteral("document-edit"))));
+                button->setIcon(KoRibbonIcons::fromTheme(commandIcons.value(actionName, QStringLiteral("document-edit"))));
                 button->setProperty("ribbonFallbackIcon", button->icon());
             }
             // Primary commands span the rows beside the compact commands.
@@ -874,7 +874,7 @@ static void buildDesignRibbonPage(QWidget *page, const ActionFinder &findAction,
 
     auto *paragraphSpacing = new QToolButton(formattingContent);
     paragraphSpacing->setText(i18n("Paragraph Spacing"));
-    paragraphSpacing->setIcon(QIcon::fromTheme(QStringLiteral("format-justify-left")));
+    paragraphSpacing->setIcon(KoRibbonIcons::fromTheme(QStringLiteral("format-justify-left")));
     KoRibbonLayout::configureButton(paragraphSpacing, Qt::ToolButtonTextBesideIcon, true);
     formattingLayout->addWidget(paragraphSpacing, 0, Qt::AlignTop);
     bindDesignButton(paragraphSpacing, QStringLiteral("format_paragraph"), findAction);
@@ -943,11 +943,11 @@ public:
 
     QPixmap requestPixmap(const QString &id, QSize *size, const QSize &requestedSize) override
     {
-        const QPixmap pixmap = m_icons.value(id).pixmap(requestedSize.isValid() ? requestedSize : QSize(24, 24));
+        const QSize target = requestedSize.isEmpty() ? QSize(24, 24) : requestedSize;
         if (size) {
-            *size = pixmap.size();
+            *size = target;
         }
-        return pixmap;
+        return KoRibbonIcons::fitArtwork(m_icons.value(id), target);
     }
 
 private:
@@ -1233,11 +1233,11 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         auto *filePage = new QWidget;
         filePage->setObjectName(QStringLiteral("fileRibbonPage"));
         filePage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        modeBoxFactory.addCustomPage(i18n("File"), QIcon::fromTheme("document-open"), i18n("Create, open, save, and print documents"), filePage, true);
+        modeBoxFactory.addCustomPage(i18n("File"), KoRibbonIcons::fromTheme("document-open"), i18n("Create, open, save, and print documents"), filePage, true);
 
         // Microsoft Office style Home tab groups that the text tool itself
         // does not provide: Clipboard, Styles and Editing.
-        auto *goTo = new QAction(QIcon::fromTheme(QStringLiteral("go-jump")), i18n("Go to"), this);
+        auto *goTo = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("go-jump")), i18n("Go to"), this);
         m_view->actionCollection()->addAction(QStringLiteral("ribbon_go_to_page"), goTo);
         connect(goTo, &QAction::triggered, this, [this] {
             const KWPageManager *pages = m_view->kwdocument()->pageManager();
@@ -1301,7 +1301,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
             }
         });
         // Research tools at the end of Home.
-        auto *smartLookupAction = new QAction(QIcon::fromTheme(QStringLiteral("search")), i18n("Smart Lookup"), this);
+        auto *smartLookupAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("search")), i18n("Smart Lookup"), this);
         smartLookupAction->setObjectName(QStringLiteral("ribbon_smart_lookup"));
         smartLookupAction->setToolTip(i18n("Look up the selected text in the Research pane."));
         connect(smartLookupAction, &QAction::triggered, this, [this] {
@@ -1346,7 +1346,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         insertPage->setProperty("ribbonKeepLabels", true);
         insertPage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         modeBoxFactory.addCustomPage(i18n("Insert"),
-                                    QIcon::fromTheme("insert-image"),
+                                    KoRibbonIcons::fromTheme("insert-image"),
                                     i18n("Insert pages, tables, pictures, links and document elements"),
                                     insertPage,
                                     false,
@@ -1380,7 +1380,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
             if (!available) {
                 continue;
             }
-            auto *action = new QAction(QIcon::fromTheme(entry.iconName), entry.label, this);
+            auto *action = new QAction(KoRibbonIcons::fromTheme(entry.iconName), entry.label, this);
             // The shared ribbon icon lookup matches on the action name.
             action->setObjectName(entry.toolId);
             action->setCheckable(true);
@@ -1443,7 +1443,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
             }
             return shapes;
         };
-        auto *convertToPathAction = new QAction(QIcon::fromTheme(QStringLiteral("format-convert-to-path")), i18n("Convert to Path"), this);
+        auto *convertToPathAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("format-convert-to-path")), i18n("Convert to Path"), this);
         convertToPathAction->setObjectName(QStringLiteral("convert-to-path"));
         const auto updateConvertToPathAction = [collectParametricShapes, convertToPathAction] {
             convertToPathAction->setEnabled(!collectParametricShapes().isEmpty());
@@ -1496,11 +1496,11 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
             command->setText(angle < 0.0 ? kundo2_i18n("Rotate Left") : kundo2_i18n("Rotate Right"));
             m_canvas->addCommand(command);
         };
-        auto *rotateLeftAction = new QAction(QIcon::fromTheme(QStringLiteral("object-rotate-left")), i18n("Rotate Left"), this);
+        auto *rotateLeftAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("object-rotate-left")), i18n("Rotate Left"), this);
         rotateLeftAction->setObjectName(QStringLiteral("rotate-left"));
         rotateLeftAction->setToolTip(i18n("Rotate the selected objects 90° counterclockwise"));
         rotateLeftAction->setStatusTip(rotateLeftAction->toolTip());
-        auto *rotateRightAction = new QAction(QIcon::fromTheme(QStringLiteral("object-rotate-right")), i18n("Rotate Right"), this);
+        auto *rotateRightAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("object-rotate-right")), i18n("Rotate Right"), this);
         rotateRightAction->setObjectName(QStringLiteral("rotate-right"));
         rotateRightAction->setToolTip(i18n("Rotate the selected objects 90° clockwise"));
         rotateRightAction->setStatusTip(rotateRightAction->toolTip());
@@ -1553,7 +1553,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         designPage->setObjectName(QStringLiteral("designRibbonPage"));
         designPage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         modeBoxFactory.addCustomPage(i18n("Design"),
-                                    QIcon::fromTheme("document-edit"),
+                                    KoRibbonIcons::fromTheme("document-edit"),
                                     i18n("Styles and page background"),
                                     designPage,
                                     false,
@@ -1565,7 +1565,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         mailingsPage->setProperty("ribbonKeepLabels", true);
         mailingsPage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
         modeBoxFactory.addCustomPage(i18n("Mailings"),
-                                    QIcon::fromTheme("mail-message-new"),
+                                    KoRibbonIcons::fromTheme("mail-message-new"),
                                     i18n("Choose recipients, insert fields, preview and merge documents"),
                                     mailingsPage,
                                     false,
@@ -1576,19 +1576,19 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         viewPage->setObjectName(QStringLiteral("viewRibbonPage"));
         viewPage->setProperty("ribbonKeepLabels", true);
         viewPage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        modeBoxFactory.addCustomPage(i18n("View"), QIcon::fromTheme("view-preview"), i18n("Zoom, rulers, grid and other view options"), viewPage, false, true);
+        modeBoxFactory.addCustomPage(i18n("View"), KoRibbonIcons::fromTheme("view-preview"), i18n("Zoom, rulers, grid and other view options"), viewPage, false, true);
 
         auto *helpPage = new QWidget;
         helpPage->setObjectName(QStringLiteral("helpRibbonPage"));
         helpPage->setProperty("ribbonKeepLabels", true);
         helpPage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        modeBoxFactory.addCustomPage(i18n("Help"), QIcon::fromTheme("help-contents"), i18n("Documentation, feedback and about"), helpPage, false, true);
+        modeBoxFactory.addCustomPage(i18n("Help"), KoRibbonIcons::fromTheme("help-contents"), i18n("Documentation, feedback and about"), helpPage, false, true);
 
         auto *tableDesignPage = new QWidget;
         tableDesignPage->setObjectName(QStringLiteral("tableDesignRibbonPage"));
         tableDesignPage->setProperty("ribbonContextActive", false);
         tableDesignPage->setProperty("ribbonAutoSelect", false);
-        modeBoxFactory.addCustomPage(i18n("Table Design"), QIcon::fromTheme("insert-table"),
+        modeBoxFactory.addCustomPage(i18n("Table Design"), KoRibbonIcons::fromTheme("insert-table"),
                                      i18n("Table styles, shading and borders"), tableDesignPage, false, true);
         new TableRibbonContext(m_canvas, tableDesignPage);
 
@@ -1597,21 +1597,21 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         tablePage->setProperty("ribbonContextActive", false);
         // The table commands spread over the whole ribbon width.
         tablePage->setProperty("ribbonFillWidth", false);
-        modeBoxFactory.addCustomPage(i18n("Table Layout"), QIcon::fromTheme("insert-table"), i18n("Table rows, columns and borders"), tablePage, false, true);
+        modeBoxFactory.addCustomPage(i18n("Table Layout"), KoRibbonIcons::fromTheme("insert-table"), i18n("Table rows, columns and borders"), tablePage, false, true);
         new TableRibbonContext(m_canvas, tablePage);
 
         auto *chartPage = new QWidget;
         chartPage->setObjectName(QStringLiteral("chartRibbonPage"));
         chartPage->setProperty("ribbonContextActive", false);
         chartPage->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        modeBoxFactory.addCustomPage(i18n("Chart Design"), QIcon::fromTheme("office-chart-bar"),
+        modeBoxFactory.addCustomPage(i18n("Chart Design"), KoRibbonIcons::fromTheme("office-chart-bar"),
                                      i18n("Chart type, data, colors and chart elements"), chartPage, false, true);
         new ChartRibbonContext(m_canvas, chartPage);
 
         auto *equationPage = new QWidget;
         equationPage->setObjectName(QStringLiteral("wordsEquationPage"));
         equationPage->setProperty("ribbonContextActive", false);
-        modeBoxFactory.addCustomPage(i18n("Equation"), QIcon::fromTheme("x-shape-formula"),
+        modeBoxFactory.addCustomPage(i18n("Equation"), KoRibbonIcons::fromTheme("x-shape-formula"),
                                      i18n("Math symbols, structures and LaTeX"), equationPage, false, true);
 
         auto *quickAccess = new QToolBar;
@@ -1627,7 +1627,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         auto *settingsButton = new QToolButton;
         settingsButton->setObjectName(QStringLiteral("ribbonSettings"));
         settingsButton->setEnabled(false);
-        settingsButton->setIcon(QIcon::fromTheme(QStringLiteral("application-menu")));
+        settingsButton->setIcon(KoRibbonIcons::fromTheme(QStringLiteral("application-menu")));
         settingsButton->setToolTip(i18n("Settings"));
         settingsButton->setAutoRaise(true);
         settingsButton->setIconSize(QSize(20, 20));
@@ -1654,7 +1654,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         // has been removed.  The quick access toolbar now sits directly in the
         // tab bar row, in front of the ribbon tabs, and the commands help
         // (search) button moved next to the settings button behind them.
-        auto *searchAction = new QAction(QIcon::fromTheme(QStringLiteral("edit-find")), i18n("Search Commands"), this);
+        auto *searchAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("edit-find")), i18n("Search Commands"), this);
         searchAction->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Q));
         m_view->addAction(searchAction);
         connect(searchAction, &QAction::triggered, this, [this] { showRibbonCommandSearch(m_view); });
@@ -1777,7 +1777,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         connect(KoToolManager::instance(), &KoToolManager::changedTool, this,
                 [applyRibbonIcons](KoCanvasController *, int) { applyRibbonIcons(); });
 
-        auto *insertQrCode = new QAction(QIcon::fromTheme(QStringLiteral("insert-qrcode"), QIcon::fromTheme(QStringLiteral("insert-image"))), i18n("Insert QR Code"), this);
+        auto *insertQrCode = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("insert-qrcode"), KoRibbonIcons::fromTheme(QStringLiteral("insert-image"))), i18n("Insert QR Code"), this);
         insertQrCode->setToolTip(i18n("Encode text or a web address as a QR code and insert it at the cursor"));
         m_view->actionCollection()->addAction(QStringLiteral("insert_qrcode"), insertQrCode);
         connect(insertQrCode, &QAction::triggered, this, [this] {
@@ -1797,7 +1797,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
             m_canvas->setFocus(Qt::OtherFocusReason);
         });
 
-        auto *insertImage = new QAction(QIcon::fromTheme(QStringLiteral("insert-image")), i18n("Insert Image"), this);
+        auto *insertImage = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("insert-image")), i18n("Insert Image"), this);
         insertImage->setToolTip(i18n("Choose an image to insert into the document"));
         m_view->actionCollection()->addAction(QStringLiteral("insert_picture"), insertImage);
         connect(insertImage, &QAction::triggered, this, [this] {
@@ -1917,7 +1917,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         objects->setProperty("ribbonMenuOnly", true);
         m_view->actionCollection()->addAction(QStringLiteral("insert_object"), objects);
 
-        auto *pageNumber = new QAction(QIcon::fromTheme(QStringLiteral("insert-text")), i18n("Page Number"), this);
+        auto *pageNumber = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("insert-text")), i18n("Page Number"), this);
         pageNumber->setToolTip(i18n("Insert the current page number at the cursor"));
         m_view->actionCollection()->addAction(QStringLiteral("insert_page_number"), pageNumber);
         connect(pageNumber, &QAction::triggered, this, [this] {
@@ -1935,7 +1935,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
             }
         });
 
-        auto *link = new QAction(QIcon::fromTheme(QStringLiteral("insert-link")), i18n("Link"), this);
+        auto *link = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("insert-link")), i18n("Link"), this);
         link->setToolTip(i18n("Insert a link to a web page, file or bookmark"));
         m_view->actionCollection()->addAction(QStringLiteral("ribbon_insert_link"), link);
         connect(link, &QAction::triggered, this, [this] {
@@ -1980,7 +1980,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
             }
         });
 
-        auto *bookmark = new QAction(QIcon::fromTheme(QStringLiteral("bookmark-new")), i18n("Bookmark"), this);
+        auto *bookmark = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("bookmark-new")), i18n("Bookmark"), this);
         m_view->actionCollection()->addAction(QStringLiteral("ribbon_insert_bookmark"), bookmark);
         connect(bookmark, &QAction::triggered, this, [this] {
             QPointer<KoTextEditor> editor = KoTextEditor::getTextEditorFromCanvas(m_canvas);
@@ -2249,7 +2249,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         // The View tab uses large view and zoom commands with stacked controls beside them.
         const auto viewActions = std::make_shared<QMap<QString, QAction *>>();
         const auto addViewAction = [this, viewActions](const QString &name, const QString &text, const QString &icon) {
-            auto *command = new QAction(QIcon::fromTheme(icon), text, this);
+            auto *command = new QAction(KoRibbonIcons::fromTheme(icon), text, this);
             // The shared ribbon icon lookup matches on the action name.
             command->setObjectName(name);
             viewActions->insert(name, command);

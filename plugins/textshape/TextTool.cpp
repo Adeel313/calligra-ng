@@ -100,6 +100,7 @@
 #include <QTextList>
 #include <QTextTable>
 #include <QToolButton>
+#include <QRegularExpression>
 #include <QToolTip>
 #include <QVBoxLayout>
 #include <QWidgetAction>
@@ -1507,6 +1508,7 @@ void TextTool::updateSelectedShape(const QPointF &point, bool noDocumentChange)
 
 void TextTool::mousePressEvent(KoPointerEvent *event)
 {
+    dismissWordCompletion();
     if (m_textEditor.isNull())
         return;
 
@@ -2472,6 +2474,86 @@ void TextTool::shortcutOverrideEvent(QKeyEvent *event)
     }
 }
 
+void TextTool::dismissWordCompletion()
+{
+    if (!m_wordCompletions.isEmpty()) {
+        m_wordCompletions.clear();
+        QToolTip::hideText();
+    }
+}
+
+void TextTool::showWordCompletion()
+{
+    QWidget *host = canvas()->canvasWidget();
+    const QRect caret = inputMethodQuery(Qt::ImCursorRectangle, *canvas()->viewConverter()).toRect();
+    const QString &word = m_wordCompletions.at(m_wordCompletionIndex);
+    QToolTip::showText(host->mapToGlobal(caret.bottomLeft()), word, host);
+}
+
+void TextTool::updateWordCompletion()
+{
+    if (!qApp->applicationName().contains(QLatin1String("words"), Qt::CaseInsensitive)
+        || m_textEditor->hasSelection() || m_textEditor->isEditProtected() || !canvas()->canvasWidget())
+        return;
+
+    static const QRegularExpression words(QStringLiteral(R"(\p{L}[\p{L}\p{M}]*)"));
+    const QTextCursor &cursor = m_textEditor->constCursor();
+    const QTextBlock current = cursor.block();
+    const QString paragraph = current.text();
+    QString prefix;
+    auto matches = words.globalMatch(paragraph);
+    while (matches.hasNext()) {
+        const auto match = matches.next();
+        if (match.capturedEnd() == cursor.positionInBlock()) {
+            prefix = match.captured();
+            break;
+        }
+        if (match.capturedEnd() > cursor.positionInBlock())
+            return;
+    }
+    if (prefix.size() < 3)
+        return;
+
+    // Limit the amount of text inspected on a keystroke, starting near the caret.
+    int remaining = 65536;
+    auto collect = [&](const QTextBlock &block) {
+        const QString text = block.text();
+        const int inspected = qMin<qsizetype>(remaining, text.size());
+        auto candidates = words.globalMatch(text.left(inspected));
+        remaining -= qMin<qsizetype>(remaining, text.size() + 1);
+        while (candidates.hasNext() && m_wordCompletions.size() < 20) {
+            const auto match = candidates.next();
+            if (match.capturedEnd() == inspected && text.size() > inspected)
+                continue;
+            QString word = match.captured();
+            if (word.size() >= 5 && word.size() > prefix.size() && word.startsWith(prefix, Qt::CaseInsensitive)
+                && !m_wordCompletions.contains(word, Qt::CaseInsensitive)) {
+                m_wordCompletions.append(word);
+            }
+        }
+    };
+    collect(current);
+    for (QTextBlock before = current.previous(), after = current.next();
+         remaining > 0 && m_wordCompletions.size() < 20 && (before.isValid() || after.isValid());) {
+        if (before.isValid()) {
+            collect(before);
+            before = before.previous();
+        }
+        if (after.isValid() && remaining > 0) {
+            collect(after);
+            after = after.next();
+        }
+    }
+    if (m_wordCompletions.isEmpty())
+        return;
+
+    m_wordCompletionIndex = 0;
+    m_wordCompletionPrefixLength = prefix.size();
+    m_wordCompletionPosition = cursor.position();
+    m_wordCompletionRevision = cursor.document()->revision();
+    showWordCompletion();
+}
+
 void TextTool::keyPressEvent(QKeyEvent *event)
 {
     hideMiniToolbar();
@@ -2485,6 +2567,34 @@ void TextTool::keyPressEvent(QKeyEvent *event)
     KoTextEditor *textEditor = m_textEditor.data();
     m_tablePenMode = false; // keypress always stops the table (border) pen mode
     Q_ASSERT(textEditor);
+    if (!m_wordCompletions.isEmpty() && QToolTip::isVisible()
+        && QToolTip::text() == m_wordCompletions.at(m_wordCompletionIndex)
+        && !textEditor->hasSelection() && !textEditor->isEditProtected()
+        && textEditor->position() == m_wordCompletionPosition
+        && textEditor->constCursor().document()->revision() == m_wordCompletionRevision) {
+        if (event->key() == Qt::Key_Control) {
+            event->ignore();
+            return;
+        }
+        if (event->key() == Qt::Key_Tab && event->modifiers() == Qt::ControlModifier) {
+            m_wordCompletionIndex = (m_wordCompletionIndex + 1) % m_wordCompletions.size();
+            showWordCompletion();
+            event->accept();
+            return;
+        }
+        if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+            && (event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier) {
+            const QString suffix = m_wordCompletions.at(m_wordCompletionIndex).mid(m_wordCompletionPrefixLength);
+            dismissWordCompletion();
+            m_prevCursorPosition = textEditor->position();
+            startingSimpleEdit();
+            textEditor->insertText(suffix);
+            editingPluginEvents();
+            event->accept();
+            return;
+        }
+    }
+    dismissWordCompletion();
     if (event->key() == Qt::Key_Backspace) {
         if (!textEditor->hasSelection() && textEditor->block().textList() && (textEditor->position() == textEditor->block().position())
             && !(m_changeTracker && m_changeTracker->recordChanges())) {
@@ -2610,6 +2720,8 @@ void TextTool::keyPressEvent(QKeyEvent *event)
             startingSimpleEdit(); // signal editing plugins that this is a simple edit
             textEditor->insertText(event->text());
             editingPluginEvents();
+            if (!event->text().isEmpty() && (event->text().back().isLetter() || event->text().back().isMark()))
+                updateWordCompletion();
         }
     }
     if (moveOperation != QTextCursor::NoMove || destinationPosition != -1) {
@@ -2714,6 +2826,7 @@ QVariant TextTool::inputMethodQuery(Qt::InputMethodQuery query, const KoViewConv
 
 void TextTool::inputMethodEvent(QInputMethodEvent *event)
 {
+    dismissWordCompletion();
     KoTextEditor *textEditor = m_textEditor.data();
     if (textEditor == nullptr)
         return;
@@ -2976,6 +3089,7 @@ void TextTool::activate(ToolActivation toolActivation, const QSet<KoShape *> &sh
 
 void TextTool::deactivate()
 {
+    dismissWordCompletion();
     hideMiniToolbar();
     m_tableHandleTimer.stop();
     if (m_tableHandle) {

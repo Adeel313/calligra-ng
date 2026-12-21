@@ -384,7 +384,7 @@ void KoTextLoader::loadBody(const KoXmlElement &bodyElem, QTextCursor &cursor, L
                     loadShape(tag, cursor);
                 } else if (tag.namespaceURI() == KoXmlNS::table) {
                     if (localName == "table") {
-                        loadTable(tag, cursor);
+                        loadTable(tag, cursor, usedParagraph);
                         usedParagraph = false;
 
                     } else {
@@ -1129,7 +1129,7 @@ void KoTextLoader::loadSpan(const KoXmlElement &element, QTextCursor &cursor, bo
     --d->loadSpanLevel;
 }
 
-void KoTextLoader::loadTable(const KoXmlElement &tableElem, QTextCursor &cursor)
+void KoTextLoader::loadTable(const KoXmlElement &tableElem, QTextCursor &cursor, bool paragraphInUse)
 {
     QTextTableFormat tableFormat;
     QString tableStyleName = tableElem.attributeNS(KoXmlNS::table, "style-name", "");
@@ -1180,7 +1180,9 @@ void KoTextLoader::loadTable(const KoXmlElement &tableElem, QTextCursor &cursor)
             hide = true;
         }
     }
-    if (!hide) {
+    // A paragraph can contain floating anchors without advancing the cursor.
+    // Keep it separate from the hidden block required by the table.
+    if (!hide || paragraphInUse) {
         // Let's insert an extra block so that will be the one we hide instead
         cursor.insertBlock(cursor.blockFormat(), cursor.blockCharFormat());
         currentBlock = cursor.block();

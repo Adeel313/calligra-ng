@@ -561,15 +561,21 @@ void KWRootAreaProvider::doPostLayout(KoTextLayoutRootArea *rootArea, bool isNew
         const qreal contentWidth = rootArea->right() - rootArea->left();
         const qreal textHeight = rootArea->bottom() - rootArea->top();
         qreal contentHeight = textHeight;
-        // Text wrapping beside a floating logo can be much shorter than the
-        // logo itself. Reserve its extent too, so the body starts below the
-        // entire header and the next drag is constrained to the right height.
+        // A frame-relative logo can be taller than the text wrapping beside
+        // it. Reserve its extent so it fits in the header or footer frame.
         if (auto *container = dynamic_cast<KoShapeContainer *>(shape)) {
             const QTransform toFrame = shape->absoluteTransformation(nullptr).inverted();
             const qreal contentTop = data->topPadding() + (border ? border->borderWidth(KoBorder::TopBorder) : 0);
             for (KoShape *child : container->shapes()) {
                 const KoShapeAnchor *anchor = child->anchor();
                 if (!child->isVisible() || !anchor || anchor->anchorType() == KoShapeAnchor::AnchorPage) {
+                    continue;
+                }
+                // A page-relative drawing keeps its vertical position as the
+                // header or footer moves. Using its frame-relative extent to
+                // size the frame would feed that movement back into layout.
+                const bool floatingOverlay = anchor->anchorType() != KoShapeAnchor::AnchorAsCharacter && child->textRunAroundSide() == KoShape::RunThrough;
+                if (floatingOverlay || anchor->verticalRel() == KoShapeAnchor::VPage || anchor->verticalRel() == KoShapeAnchor::VPageContent) {
                     continue;
                 }
                 contentHeight = qMax(contentHeight, toFrame.mapRect(child->boundingRect()).bottom() - contentTop);

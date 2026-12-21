@@ -74,7 +74,7 @@ public:
      *   is inside the selection rectangle and false if it is just outside.
      *   The value of innerHandleMeaning is undefined if the handle location is NoHandle
      */
-    KoFlake::SelectionHandle handleAt(const QPointF &point, bool *innerHandleMeaning = nullptr);
+    KoFlake::SelectionHandle handleAt(const QPointF &point, bool *innerHandleMeaning = nullptr) const;
 
 public Q_SLOTS:
     /// Activate the tool and paint selection handles
@@ -103,6 +103,7 @@ private Q_SLOTS:
 
 public: // Events
     void mousePressEvent(KoPointerEvent *event) override;
+    bool wantsMousePressAt(const QPointF &documentPoint) const override;
     void mouseMoveEvent(KoPointerEvent *event) override;
     void mouseReleaseEvent(KoPointerEvent *event) override;
     void mouseDoubleClickEvent(KoPointerEvent *event) override;
@@ -118,7 +119,7 @@ protected:
 
 private:
     void setupActions();
-    void recalcSelectionBox();
+    void recalcSelectionBox() const;
     void updateCursor();
     /// Returns rotation angle of given handle of the current selection
     qreal rotationOfHandle(KoFlake::SelectionHandle handle, bool useEdgeRotation);
@@ -131,7 +132,7 @@ private:
     QRectF handlesSize();
 
     // convenience method;
-    KoSelection *koSelection();
+    KoSelection *koSelection() const;
 
     void canvasResourceChanged(int key, const QVariant &res) override;
 
@@ -155,8 +156,8 @@ private:
     KoFlake::SelectionHandle m_lastHandle;
     KoFlake::Position m_hotPosition;
     bool m_mouseWasInsideHandles;
-    QPointF m_selectionBox[8];
-    QPolygonF m_selectionOutline;
+    mutable QPointF m_selectionBox[8];
+    mutable QPolygonF m_selectionOutline;
     QPointF m_lastPoint;
     KoShapeMoveCommand *m_moveCommand;
     QTime m_lastUsedMoveCommand;
@@ -166,7 +167,7 @@ private:
     QCursor m_sizeCursors[8];
     QCursor m_rotateCursors[8];
     QCursor m_shearCursors[8];
-    qreal m_angle;
+    mutable qreal m_angle;
     KoToolSelection *m_selectionHandler;
     friend class SelectionHandler;
     KoInteractionStrategy *m_customEventStrategy;

@@ -4311,9 +4311,10 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_delText()
 //! CASE #1300
 //! CASE #1301
 //! CASE #1380
-KoFilter::ConversionStatus DocxXmlDocumentReader::read_drawing()
+KoFilter::ConversionStatus DocxXmlDocumentReader::read_drawing(bool *pictureChoice)
 {
     READ_PROLOGUE
+    QScopedValueRollback<bool *> pictureChoiceScope(m_pictureChoice, pictureChoice);
 
     m_hyperLink = false;
     m_hasPosOffsetH = false;
@@ -4346,6 +4347,11 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_drawing()
     }
 
     body = buffer.originalWriter();
+
+    if (pictureChoice && !*pictureChoice) {
+        popCurrentDrawStyle();
+        return KoFilter::OK;
+    }
 
     if (m_hyperLink) {
         body->startElement("text:a");
@@ -4441,11 +4447,7 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_drawing()
             m_currentDrawStyle->addProperty("style:vertical-rel", "page");
             m_currentDrawStyle->addProperty("style:vertical-pos", "bottom");
         } else if (m_relativeFromV == "page") {
-            if (m_headerActive || m_footerActive) {
-                m_currentDrawStyle->addProperty("style:vertical-rel", "frame");
-            } else {
-                m_currentDrawStyle->addProperty("style:vertical-rel", "page");
-            }
+            m_currentDrawStyle->addProperty("style:vertical-rel", "page");
         } else if (m_relativeFromV == "paragraph") {
             m_currentDrawStyle->addProperty("style:vertical-rel", "paragraph");
         } else if (m_relativeFromV == "topMargin") {

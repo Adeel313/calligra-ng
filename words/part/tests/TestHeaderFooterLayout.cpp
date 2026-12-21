@@ -252,6 +252,27 @@ void TestHeaderFooterLayout::testFloatingImageBounds()
     QVERIFY(!textRect.intersects(imageRect));
     QVERIFY(textRect.top() < imageRect.bottom());
     QVERIFY(textRect.left() >= imageRect.right());
+
+    image->setTextRunAroundSide(KoShape::RunThrough, KoShape::Background);
+    anchor->setHorizontalPos(KoShapeAnchor::HLeft);
+    frames->document()->markContentsDirty(0, frames->document()->characterCount());
+    layout->layout();
+    const QPointF alignedPosition = image->position();
+    const QPointF overlayStart = image->absolutePosition();
+    ShapeMoveStrategy overlayMove(&tool, overlayStart);
+    overlayMove.handleMouseMove(overlayStart + QPointF(23.25, 0), Qt::NoModifier);
+    document.addCommand(overlayMove.createCommand());
+    layout->layout();
+    QCOMPARE(anchor->horizontalPos(), KoShapeAnchor::HFromLeft);
+    QCOMPARE(image->position().x(), alignedPosition.x() + 23.25);
+    document.undoStack()->undo();
+    layout->layout();
+    QCOMPARE(anchor->horizontalPos(), KoShapeAnchor::HLeft);
+    QCOMPARE(image->position(), alignedPosition);
+    document.undoStack()->redo();
+    layout->layout();
+    QCOMPARE(image->position().x(), alignedPosition.x() + 23.25);
+
     canvas.shapeManager()->selection()->deselectAll();
     canvas.shapeManager()->remove(image);
 }
@@ -421,6 +442,26 @@ void TestHeaderFooterLayout::testStableHeight()
     area->setBottom(30);
     provider->doPostLayout(area, false);
     QCOMPARE(shape->minimumHeight(), qreal(30));
+
+    auto *container = dynamic_cast<KoShapeContainer *>(shape);
+    QVERIFY(container);
+    auto *logo = new MockShape;
+    logo->setSize(QSizeF(25, 25));
+    auto *anchor = new KoShapeAnchor(logo);
+    logo->setAnchor(anchor);
+    anchor->setAnchorType(KoShapeAnchor::AnchorParagraph);
+    anchor->setVerticalRel(KoShapeAnchor::VPage);
+    document.addShape(logo);
+    container->addShape(logo);
+    for (auto reference : {KoShapeAnchor::VPage, KoShapeAnchor::VFrame}) {
+        anchor->setVerticalRel(reference);
+        logo->setTextRunAroundSide(reference == KoShapeAnchor::VPage ? KoShape::BothRunAroundSide : KoShape::RunThrough, KoShape::Background);
+        for (int step = 1; step <= 3; ++step) {
+            logo->setPosition(QPointF(0, step * 20));
+            provider->doPostLayout(area, false);
+            QCOMPARE(shape->minimumHeight(), qreal(30));
+        }
+    }
 
     // A different available width also invalidates the height measurement.
     shape->setSize(QSizeF(shape->size().width() / 2, shape->size().height()));

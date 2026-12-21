@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "KoModeBox_p.h"
+#include "KoRibbonIcons.h"
 #include "KoTabBarProxyStyle.h"
 #include "KoRibbonLayout.h"
 
@@ -1132,7 +1133,7 @@ QIcon KoModeBox::createTextIcon(KoToolAction *toolAction) const
     p.rotate(90);
     p.translate(0, -iconSize.width());
 
-    QIcon::fromTheme(toolAction->iconName()).paint(&p, 0, 0, iconSize.height(), 22);
+    KoRibbonIcons::fromTheme(toolAction->iconName()).paint(&p, 0, 0, iconSize.height(), 22);
 
     QTextLayout textLayout(toolAction->iconText(), smallFont, p.device());
     QTextOption option = QTextOption(Qt::AlignTop | Qt::AlignHCenter);
@@ -1186,7 +1187,7 @@ QIcon KoModeBox::createSimpleIcon(KoToolAction *toolAction) const
         p.translate(-iconSize.height(), 0);
     }
 
-    QIcon::fromTheme(toolAction->iconName()).paint(&p, 0, 0, iconSize.height(), iconSize.width());
+    KoRibbonIcons::fromTheme(toolAction->iconName()).paint(&p, 0, 0, iconSize.height(), iconSize.width());
 
     return QIcon(QPixmap::fromImage(pm));
 }
@@ -1251,7 +1252,7 @@ void KoModeBox::addItem(KoToolAction *toolAction)
             }
         }
         const QString iconName = combineShapeTools && isCombinedShapeTool(toolAction->id()) ? QStringLiteral("draw-freehand") : toolAction->iconName();
-        const int index = d->tabBar->addTab(combineShapeTools ? QIcon() : QIcon::fromTheme(iconName), tabTitle);
+        const int index = d->tabBar->addTab(combineShapeTools ? QIcon() : KoRibbonIcons::fromTheme(iconName), tabTitle);
         const QString tabToolTip = combineShapeTools && isCombinedShapeTool(toolAction->id())
             ? i18n("Draw, connect, and format shapes")
             : toolAction->toolTip();
@@ -1558,7 +1559,7 @@ void KoModeBox::routeOfficeOptions(const QString &toolId, const QList<QPointer<Q
                 auto *button = new QToolButton(slides);
                 button->setObjectName(QStringLiteral("stageSlideLayout"));
                 button->setText(i18n("Layout"));
-                button->setIcon(QIcon::fromTheme(QStringLiteral("view-grid")));
+                button->setIcon(KoRibbonIcons::fromTheme(QStringLiteral("view-grid")));
                 auto *menu = new QMenu(button);
                 auto *action = new QWidgetAction(menu);
                 widget->setMinimumSize(320, 240);
@@ -2128,13 +2129,14 @@ void KoModeBox::slotContextMenuRequested(const QPoint &pos)
     if (installedIconThemes.size() > 1) {
         auto *iconThemes = menu.addMenu(i18n("Icon Theme"));
         auto *choices = new QActionGroup(iconThemes);
-        const auto addIconTheme = [this, iconThemes, choices](const QString &label, const QString &id) {
+        const QString selectedTheme = KSharedConfig::openConfig()->group("WordsAppearance").readEntry("IconTheme", QIcon::themeName());
+        const auto addIconTheme = [this, iconThemes, choices, selectedTheme](const QString &label, const QString &id) {
             auto *action = iconThemes->addAction(label);
             choices->addAction(action);
             action->setCheckable(true);
-            action->setChecked(QIcon::themeName() == id);
+            action->setChecked(selectedTheme == id);
+            action->setToolTip(i18n("Applies the next time Words starts"));
             connect(action, &QAction::triggered, this, [id] {
-                QIcon::setThemeName(id);
                 auto appearance = KSharedConfig::openConfig()->group("WordsAppearance");
                 appearance.writeEntry("IconTheme", id);
                 appearance.sync();
@@ -2144,7 +2146,7 @@ void KoModeBox::slotContextMenuRequested(const QPoint &pos)
         if (installedIconThemes.contains(QStringLiteral("oxygen"))) {
             addIconTheme(i18n("Oxygen"), QStringLiteral("oxygen"));
         }
-        for (const QString &theme : {QStringLiteral("Papirus"), QStringLiteral("Qogir")}) {
+        for (const QString &theme : {QStringLiteral("Papirus"), QStringLiteral("Qogir"), QStringLiteral("WhiteSur")}) {
             if (installedIconThemes.contains(theme)) {
                 addIconTheme(theme, theme);
             }

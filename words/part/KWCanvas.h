@@ -132,7 +132,7 @@ private Q_SLOTS:
     void pageSetupChanged();
 
 private:
-    KoShape *groupedObjectAt(const QPointF &point, KoShape *topShape, bool ignorePageText);
+    KoShape *objectThroughPageTextAt(const QPointF &point, KoShape *topShape, bool ignorePageText);
     KoShape *textBoxAt(const QPointF &point);
     KoShape *textBoxForTyping(const QKeyEvent *event);
     KoTextShapeData *editableTextBoxData(KoShape *shape);
