@@ -84,6 +84,8 @@ set(wordsprivate_LIB_SRCS
     dockers/KWNavigationWidget.cpp
 
     dockers/KWResearchDocker.cpp
+    dockers/KWAiAssistantDocker.cpp
+    dockers/KWAiDocumentActions.cpp
     dockers/KWResearchDockerFactory.cpp
     dockers/KWResearchWidget.cpp
 

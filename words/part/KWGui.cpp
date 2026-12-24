@@ -70,6 +70,7 @@
 
 #include "QRCodeGenerator.h"
 #include "dialogs/QRCodeDialog.h"
+#include "dockers/KWAiAssistantDocker.h"
 
 #include <KoMainWindow.h>
 #include <QAction>
@@ -107,6 +108,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QStringList>
+#include <QActionEvent>
 #include <QMap>
 #include <QPointer>
 #include <QSet>
@@ -349,6 +351,32 @@ static QWidget *createStyleGallery(KWDocument *document, KWCanvas *canvas, QWidg
     return gallery;
 }
 
+QIcon ribbonActionIcon(const QString &name, const QAction &action)
+{
+    QIcon icon = KoRibbonIcons::forCommand(name);
+    if (name == QLatin1String("convert-to-path")) {
+        icon = KoRibbonIcons::fromTheme(QStringLiteral("format-convert-to-path"), icon);
+    }
+    if (!icon.isNull()) {
+        return icon;
+    }
+    if (!action.icon().isNull()) {
+        return action.icon();
+    }
+    static const QMap<QString, QString> commandIcons = {
+        {QStringLiteral("format_stylist"), QStringLiteral("preferences-desktop-theme")},
+        {QStringLiteral("format_textcolor"), QStringLiteral("format-text-color")},
+        {QStringLiteral("format_font"), QStringLiteral("preferences-desktop-font")},
+        {QStringLiteral("format_paragraph"), QStringLiteral("format-justify-left")},
+        {QStringLiteral("page_color"), QStringLiteral("format-color-fill")},
+        {QStringLiteral("insert_annotation"), QStringLiteral("comment-new")},
+        {QStringLiteral("insert_header"), QStringLiteral("insert-text-frame")},
+        {QStringLiteral("insert_footer"), QStringLiteral("insert-text-frame")},
+        {QStringLiteral("insert_variable"), QStringLiteral("insert-text")},
+    };
+    return KoRibbonIcons::fromTheme(commandIcons.value(name, QStringLiteral("document-edit")));
+}
+
 // Tool activation replaces identically named actions in the view's action
 // collection. A ribbon button must follow that replacement, rather than keep
 // a disabled action from the tool that happened to be active during startup.
@@ -365,6 +393,15 @@ public:
         }
     }
 
+protected:
+    void actionEvent(QActionEvent *event) override
+    {
+        QToolButton::actionEvent(event);
+        if (event->type() == QEvent::ActionChanged && event->action() == defaultAction()) {
+            updatePresentation();
+        }
+    }
+
 private:
     void bindAction()
     {
@@ -374,9 +411,7 @@ private:
             return;
         }
         if (action != defaultAction()) {
-            QObject::disconnect(m_presentationConnection);
             setDefaultAction(action);
-            m_presentationConnection = QObject::connect(action, &QAction::changed, this, [this] { updatePresentation(); });
         }
         updatePresentation();
     }
@@ -385,14 +420,10 @@ private:
     {
         QAction *action = defaultAction();
         setText(m_label);
-        const QIcon ribbonIcon = property("ribbonCommandIcon").value<QIcon>();
-        if (!ribbonIcon.isNull()) {
-            setIcon(ribbonIcon);
-        }
-        if (action && action->icon().isNull() && ribbonIcon.isNull()) {
-            const QIcon fallback = property("ribbonFallbackIcon").value<QIcon>();
-            if (!fallback.isNull()) {
-                setIcon(fallback);
+        if (action) {
+            const QIcon icon = ribbonActionIcon(m_name, *action);
+            if (icon.cacheKey() != this->icon().cacheKey()) {
+                setIcon(icon);
             }
         }
         // The arrow for a command that has a drop-down comes from the default
@@ -406,7 +437,6 @@ private:
     QString m_name;
     QString m_label;
     ActionFinder m_findAction;
-    QMetaObject::Connection m_presentationConnection;
 };
 
 // Follow the selected text document as the cursor moves between body text,
@@ -620,32 +650,6 @@ static void populateRibbonGroups(QWidget *page,
             const bool clipboard = groupInfo.layout == RibbonGroup::Clipboard;
             const bool navigation = groupInfo.layout == RibbonGroup::PreviewNavigation;
             const bool iconStack = groupInfo.layout == RibbonGroup::IconStacked;
-            const bool compactStack = groupInfo.layout == RibbonGroup::CompactStacked;
-            if (compactStack || clipboard || navigation || iconStack || page->objectName() == QLatin1String("insertRibbonPage")) {
-                QIcon icon = KoRibbonIcons::forCommand(actionName);
-                if (compactStack && actionName == QLatin1String("convert-to-path")) {
-                    icon = KoRibbonIcons::fromTheme(QStringLiteral("format-convert-to-path"), icon);
-                }
-                if (!icon.isNull()) {
-                    button->setProperty("ribbonCommandIcon", icon);
-                    button->setIcon(icon);
-                }
-            }
-            if (action->icon().isNull() && button->property("ribbonCommandIcon").value<QIcon>().isNull()) {
-                static const QMap<QString, QString> commandIcons = {
-                    {QStringLiteral("format_stylist"), QStringLiteral("preferences-desktop-theme")},
-                    {QStringLiteral("format_textcolor"), QStringLiteral("format-text-color")},
-                    {QStringLiteral("format_font"), QStringLiteral("preferences-desktop-font")},
-                    {QStringLiteral("format_paragraph"), QStringLiteral("format-justify-left")},
-                    {QStringLiteral("page_color"), QStringLiteral("format-color-fill")},
-                    {QStringLiteral("insert_annotation"), QStringLiteral("comment-new")},
-                    {QStringLiteral("insert_header"), QStringLiteral("insert-text-frame")},
-                    {QStringLiteral("insert_footer"), QStringLiteral("insert-text-frame")},
-                    {QStringLiteral("insert_variable"), QStringLiteral("insert-text")},
-                };
-                button->setIcon(KoRibbonIcons::fromTheme(commandIcons.value(actionName, QStringLiteral("document-edit"))));
-                button->setProperty("ribbonFallbackIcon", button->icon());
-            }
             // Primary commands span the rows beside the compact commands.
             const int largeCount = groupInfo.layout == RibbonGroup::ZoomButtons ? 2
                 : ((groupInfo.layout == RibbonGroup::LargeAndStacked || navigation || clipboard) ? 1 : 0);
@@ -975,10 +979,7 @@ static void populateQuickHomeGroup(QWidget *page, const RibbonGroup &group, cons
         if (!action) {
             continue;
         }
-        QIcon icon = KoRibbonIcons::forCommand(name);
-        if (icon.isNull()) {
-            icon = action->icon();
-        }
+        const QIcon icon = ribbonActionIcon(name, *action);
         if (!icon.isNull()) {
             icons.insert(name, icon);
         }
@@ -1300,22 +1301,20 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
                 action->trigger();
             }
         });
-        // Research tools at the end of Home.
-        auto *smartLookupAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("search")), i18n("Smart Lookup"), this);
-        smartLookupAction->setObjectName(QStringLiteral("ribbon_smart_lookup"));
-        smartLookupAction->setToolTip(i18n("Look up the selected text in the Research pane."));
-        connect(smartLookupAction, &QAction::triggered, this, [this] {
-            if (QAction *action = findFileAction(m_view->mainWindow(), m_view->actionCollection(), QStringLiteral("smart_lookup"))) {
-                action->trigger();
-                return;
+        auto *assistantAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("tools-wizard")), i18n("AI Assistant"), this);
+        assistantAction->setToolTip(i18n("Open the AI Assistant pane."));
+        connect(assistantAction, &QAction::triggered, this, [this, dock = QPointer<KWAiAssistantDocker>()]() mutable {
+            auto *window = m_view->mainWindow();
+            if (!dock) {
+                dock = new KWAiAssistantDocker(m_view, m_canvas, window);
+                connect(m_view, &QObject::destroyed, dock, &QObject::deleteLater);
+                window->addDockWidget(Qt::RightDockWidgetArea, dock);
+                window->resizeDocks({dock}, {340}, Qt::Horizontal);
             }
-            if (KoToolBase *tool = KoToolManager::instance()->toolById(m_canvas, QStringLiteral("TextToolFactory_ID"))) {
-                if (QAction *action = tool->action(QStringLiteral("smart_lookup"))) {
-                    action->trigger();
-                }
-            }
+            dock->show();
+            dock->raise();
         });
-        m_view->actionCollection()->addAction(QStringLiteral("ribbon_smart_lookup"), smartLookupAction);
+        m_view->actionCollection()->addAction(QStringLiteral("ribbon_ai_assistant"), assistantAction);
         const RibbonGroup clipboard{i18n("Clipboard"),
                                     {{QStringLiteral("edit_paste"), i18n("Paste")}, {QStringLiteral("edit_cut"), i18n("Cut")},
                                      {QStringLiteral("edit_copy"), i18n("Copy")}, {QStringLiteral("format_painter"), i18n("Format Painter")}},
@@ -1323,7 +1322,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         const RibbonGroup editing{i18n("Editing"), {{QStringLiteral("ribbon_edit_find"), i18n("Find")},
                                                    {QStringLiteral("edit_replace"), i18n("Replace")},
                                                    {QStringLiteral("ribbon_edit_select"), i18n("Select")}}, RibbonGroup::IconStacked};
-        const RibbonGroup research{i18n("Research"), {{QStringLiteral("ribbon_smart_lookup"), i18n("Smart Lookup")}}, RibbonGroup::CompactStacked};
+        const RibbonGroup assistant{i18n("AI Assistant"), {{QStringLiteral("ribbon_ai_assistant"), i18n("AI Assistant")}}, RibbonGroup::CompactStacked};
         const auto homeTool = QStringLiteral("TextToolFactory_ID");
         const auto addHomeGroup = [&modeBoxFactory, &findRibbonAction, &homeTool](const RibbonGroup &group, int order) {
             auto *widget = new QWidget;
@@ -1336,7 +1335,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         };
         addHomeGroup(clipboard, 10);
         addHomeGroup(editing, 50);
-        addHomeGroup(research, 90);
+        addHomeGroup(assistant, 90);
 
         // Microsoft Office 2026 style ribbon pages: Insert, Draw and Design
         // after Home, Mailings after References, and View and Help at the end.

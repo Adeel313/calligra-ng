@@ -182,11 +182,13 @@ QIcon bundledIcon(const QString &name)
     static const QString directory = QStandardPaths::locate(QStandardPaths::GenericDataLocation,
                                                             QStringLiteral("calligra/icons/ribbon"),
                                                             QStandardPaths::LocateDirectory);
-    if (directory.isEmpty() || name.isEmpty()) {
-        return QIcon();
+    const QString fileName = name + QStringLiteral(".svg");
+    const QString installedPath = QDir(directory).filePath(fileName);
+    if (!directory.isEmpty() && QFile::exists(installedPath)) {
+        return QIcon(installedPath);
     }
-    const QIcon icon(directory + QLatin1Char('/') + name + QStringLiteral(".svg"));
-    return icon.isNull() ? QIcon() : icon;
+    const QString resourcePath = QStringLiteral(":/calligra/icons/ribbon/") + fileName;
+    return QFile::exists(resourcePath) ? QIcon(resourcePath) : QIcon();
 }
 
 // Ribbon icons are single-colour symbols. Give each command family an
@@ -824,11 +826,18 @@ QPixmap fitArtwork(const QIcon &icon, const QSize &size)
 
 QIcon fromTheme(const QString &name, const QIcon &fallback)
 {
-    if (!qApp || !qApp->property("useDesktopRibbonIcons").toBool()) {
-        return QIcon::fromTheme(name, fallback);
+    const QIcon icon = qApp && qApp->property("useDesktopRibbonIcons").toBool()
+        ? desktopThemeIcon(name)
+        : QIcon::fromTheme(name);
+    if (!icon.isNull()) {
+        return icon;
     }
-    const QIcon icon = desktopThemeIcon(name);
-    return icon.isNull() ? fallback : icon;
+    if (!fallback.isNull()) {
+        return fallback;
+    }
+    const auto &symbols = themeSymbolTable();
+    const auto symbol = symbols.constFind(name);
+    return symbol == symbols.constEnd() ? QIcon() : coloredIcon(symbol.value());
 }
 
 QIcon forCommand(const QString &name)
