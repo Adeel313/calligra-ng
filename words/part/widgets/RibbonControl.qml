@@ -105,47 +105,45 @@ RowLayout {
         Button {
             id: commandButton
             flat: true
-            text: root.presentation.text
-            display: !root.presentation.text ? AbstractButton.IconOnly
-                : root.presentation.underIcon ? AbstractButton.TextUnderIcon : AbstractButton.TextBesideIcon
-            icon.source: root.presentation.icon
-            readonly property real preferredIconScale: 0.86
-            readonly property real iconScale: {
-                const labelHeight = display === AbstractButton.TextUnderIcon && text ? labelMeasure.implicitHeight + spacing : 0
-                const availableHeight = Math.max(0, root.height - topPadding - bottomPadding - labelHeight)
-                const labelWidth = display === AbstractButton.TextBesideIcon && text ? labelMeasure.implicitWidth + spacing : 0
-                const availableWidth = Math.max(0, width - leftPadding - rightPadding - labelWidth)
-                const scaleByHeight = root.presentation.iconHeight > 0 ? availableHeight / root.presentation.iconHeight : 1
-                const scaleByWidth = root.presentation.iconWidth > 0 ? availableWidth / root.presentation.iconWidth : 1
-                return Math.max(0, Math.min(preferredIconScale, scaleByHeight, scaleByWidth))
-            }
-            icon.width: root.presentation.iconWidth * iconScale
-            icon.height: root.presentation.iconHeight * iconScale
-            icon.color: "transparent"
-            implicitHeight: {
-                const labelHeight = labelMeasure.implicitHeight
-                const iconHeight = icon.source.toString() ? root.presentation.iconHeight * preferredIconScale : 0
-                const contentHeight = display === AbstractButton.TextUnderIcon
-                    ? iconHeight + labelHeight + (iconHeight && labelHeight ? spacing : 0)
-                    : Math.max(iconHeight, labelHeight)
-                return Math.max(26, contentHeight + 12)
-            }
-            implicitWidth: {
-                const iconWidth = icon.source.toString() ? root.presentation.iconWidth * preferredIconScale : 0
-                const labelWidth = labelMeasure.implicitWidth
-                const contentWidth = display === AbstractButton.TextBesideIcon
-                    ? iconWidth + labelWidth + (iconWidth && labelWidth ? spacing : 0)
-                    : Math.max(iconWidth, labelWidth)
-                return Math.max(implicitBackgroundWidth + leftInset + rightInset,
-                                implicitContentWidth + leftPadding + rightPadding,
-                                contentWidth + leftPadding + rightPadding)
-            }
-            Text {
-                id: labelMeasure
-                visible: false
-                font: commandButton.font
-                text: commandButton.text
-                textFormat: Text.PlainText
+            // The custom content paints the label. Some desktop styles also
+            // paint the button's text in their native style item.
+            readonly property string commandLabel: root.presentation.text || ""
+            readonly property bool underIcon: root.presentation.underIcon && commandLabel.length > 0
+            readonly property bool hasArtwork: !!root.presentation.icon
+            readonly property int artworkWidth: hasArtwork ? Math.round(root.presentation.iconWidth * 0.86) : 0
+            readonly property int artworkHeight: hasArtwork ? Math.round(root.presentation.iconHeight * 0.86) : 0
+            implicitHeight: Math.max(26, implicitContentHeight + topPadding + bottomPadding,
+                                     implicitBackgroundHeight + topInset + bottomInset)
+            implicitWidth: Math.max(implicitContentWidth + leftPadding + rightPadding,
+                                    implicitBackgroundWidth + leftInset + rightInset)
+
+            contentItem: GridLayout {
+                columns: commandButton.underIcon ? 1 : 2
+                columnSpacing: commandButton.spacing
+                rowSpacing: commandButton.spacing
+
+                Image {
+                    objectName: "ribbonArtwork"
+                    visible: commandButton.hasArtwork
+                    Layout.alignment: Qt.AlignCenter
+                    Layout.minimumWidth: commandButton.artworkWidth
+                    Layout.minimumHeight: commandButton.artworkHeight
+                    Layout.preferredWidth: commandButton.artworkWidth
+                    Layout.preferredHeight: commandButton.artworkHeight
+                    source: root.presentation.icon
+                    sourceSize: Qt.size(root.presentation.iconWidth, root.presentation.iconHeight)
+                    fillMode: Image.PreserveAspectFit
+                }
+                Label {
+                    visible: commandButton.commandLabel.length > 0
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    horizontalAlignment: commandButton.underIcon || !commandButton.hasArtwork ? Text.AlignHCenter : Text.AlignLeft
+                    text: commandButton.commandLabel
+                    font: commandButton.font
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
             }
             checkable: root.presentation.checkable
             checked: root.presentation.checked

@@ -119,6 +119,13 @@ qt_add_resources(kowidgets fluent_ribbon
     BASE "${fluentRibbonDirectory}"
     FILES ${fluentRibbonIcons} "${fluentRibbonDirectory}/LICENSE"
 )
+set(materialRibbonDirectory "${CMAKE_CURRENT_SOURCE_DIR}/../main/icons/ribbon")
+file(GLOB materialRibbonIcons CONFIGURE_DEPENDS "${materialRibbonDirectory}/*.svg")
+qt_add_resources(kowidgets material_ribbon
+    PREFIX "/calligra/icons/ribbon"
+    BASE "${materialRibbonDirectory}"
+    FILES ${materialRibbonIcons}
+)
 generate_export_header(kowidgets BASE_NAME kowidgets)
 
 target_link_libraries(kowidgets
