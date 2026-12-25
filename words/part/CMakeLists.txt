@@ -93,13 +93,6 @@ set(wordsprivate_LIB_SRCS
     commands/KWShapeCreateCommand.cpp
 )
 
-if(WIN32)
-    list(APPEND wordsprivate_LIB_SRCS
-        dockers/KWAiAssistantDocker.cpp
-        dockers/KWAiDocumentActions.cpp
-    )
-endif()
-
 set(wordsprivate_LIB_SRCS ${wordsprivate_LIB_SRCS}
     dockers/KWDebugDocker.cpp
     dockers/KWDebugDockerFactory.cpp

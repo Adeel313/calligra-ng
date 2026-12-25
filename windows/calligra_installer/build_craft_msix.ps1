@@ -46,24 +46,6 @@ function Write-Logo($Source, $Destination, $Size) {
 }
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$aiPath = Join-Path $repo 'ai'
-$llamaPath = Join-Path $aiPath 'llama'
-# Runtime files from the llama.cpp b11960 Windows x64 CPU release.
-$aiFiles = @('words-lfm3-q4_k_m.gguf', 'companion\CalligraAiCompanion.exe', 'companion\LICENSE.txt')
-$aiFiles += @(
-    'llama-server.exe', 'llama-server-impl.dll', 'llama-common.dll',
-    'llama.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-rpc.dll',
-    'libomp.dll', 'ggml-cpu-x64.dll', 'LICENSE-llama.cpp', 'LICENSE-LLVM-OpenMP'
-) | ForEach-Object { "llama\$_" }
-foreach ($file in $aiFiles) {
-    if (!(Test-Path -LiteralPath (Join-Path $aiPath $file) -PathType Leaf)) {
-        throw "Missing Store AI asset: ai\$file"
-    }
-}
-$aiFiles += Get-ChildItem -LiteralPath $llamaPath -File -Filter 'ggml-cpu-*.dll' |
-    Where-Object Name -NE 'ggml-cpu-x64.dll' |
-    ForEach-Object { "llama\$($_.Name)" }
-
 $work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $assets = Join-Path $work 'Assets'
 $null = New-Item -ItemType Directory -Path $assets
@@ -72,19 +54,9 @@ try {
     $mapping.Add('[Files]')
     foreach ($file in Get-ChildItem -LiteralPath $runtimePath -File -Recurse -Force) {
         $relative = $file.FullName.Substring($runtimePath.TrimEnd('\').Length + 1)
-        if ($relative -ne 'bin\calligralauncher.exe' -and $relative -notlike 'ai\*') {
+        if ($relative -ne 'bin\calligralauncher.exe') {
             $mapping.Add(('"{0}" "{1}"' -f $file.FullName, $relative))
         }
-    }
-    foreach ($file in $aiFiles) {
-        $mapping.Add(('"{0}" "ai\{1}"' -f (Join-Path $aiPath $file), $file))
-    }
-    foreach ($file in @('LFM-LICENSE.txt', 'FINE-TUNE-NOTICE.txt')) {
-        $notice = Join-Path $PSScriptRoot "ai-notices/$file"
-        if (!(Test-Path -LiteralPath $notice -PathType Leaf)) {
-            throw "Missing Store model notice: $notice"
-        }
-        $mapping.Add(('"{0}" "ai\{1}"' -f $notice, $file))
     }
 
     $applications = foreach ($app in $apps) {
