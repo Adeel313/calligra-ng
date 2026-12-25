@@ -48,7 +48,7 @@ public:
 };
 
 class Conditions;
-size_t qHash(const Conditions &conditions, size_t seed = 0);
+CALLIGRA_SHEETS_CORE_EXPORT size_t qHash(const Conditions &conditions, size_t seed = 0);
 size_t qHash(const Conditional &condition, size_t seed = 0);
 
 /**
