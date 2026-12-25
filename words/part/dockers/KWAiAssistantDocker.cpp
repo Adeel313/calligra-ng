@@ -375,7 +375,7 @@ void KWAiAssistantDocker::send()
     }
 #ifdef Q_OS_WIN
     const QDir aiDirectory(QCoreApplication::applicationDirPath() + QStringLiteral("/../ai"));
-    const QString executable = aiDirectory.absoluteFilePath(QStringLiteral("llama/llama-server.exe"));
+    const QString executable = aiDirectory.absoluteFilePath(QStringLiteral("companion/CalligraAiCompanion.exe"));
     const QString model = aiDirectory.absoluteFilePath(defaultGgufModel);
     if (endpoint == QUrl(defaultGgufEndpoint) && (QFileInfo::exists(executable) || QFileInfo::exists(model))) {
         if (!QFileInfo(executable).isFile() || !QFileInfo(model).isFile()) {
@@ -389,19 +389,7 @@ void KWAiAssistantDocker::send()
             });
             server->setStandardOutputFile(QProcess::nullDevice());
             server->setStandardErrorFile(QProcess::nullDevice());
-            server->start(executable,
-                          {QStringLiteral("--model"),
-                           model,
-                           QStringLiteral("--alias"),
-                           defaultGgufModel,
-                           QStringLiteral("--host"),
-                           endpoint.host(),
-                           QStringLiteral("--port"),
-                           QString::number(endpoint.port()),
-                           QStringLiteral("--ctx-size"),
-                           QStringLiteral("4096"),
-                           QStringLiteral("--parallel"),
-                           QStringLiteral("1")});
+            server->start(executable);
         }
         m_send->setEnabled(false);
         m_status->setText(i18n("Starting the local AI model…"));

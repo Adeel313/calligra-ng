@@ -70,7 +70,9 @@
 
 #include "QRCodeGenerator.h"
 #include "dialogs/QRCodeDialog.h"
+#ifdef Q_OS_WIN
 #include "dockers/KWAiAssistantDocker.h"
+#endif
 
 #include <KoMainWindow.h>
 #include <QAction>
@@ -1301,6 +1303,7 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
                 action->trigger();
             }
         });
+#ifdef Q_OS_WIN
         auto *assistantAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("tools-wizard")), i18n("AI Assistant"), this);
         assistantAction->setToolTip(i18n("Open the AI Assistant pane."));
         connect(assistantAction, &QAction::triggered, this, [this, dock = QPointer<KWAiAssistantDocker>()]() mutable {
@@ -1315,14 +1318,17 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
             dock->raise();
         });
         m_view->actionCollection()->addAction(QStringLiteral("ribbon_ai_assistant"), assistantAction);
+        const RibbonGroup assistant{i18n("AI Assistant"), {{QStringLiteral("ribbon_ai_assistant"), i18n("AI Assistant")}}, RibbonGroup::CompactStacked};
+#endif
         const RibbonGroup clipboard{i18n("Clipboard"),
                                     {{QStringLiteral("edit_paste"), i18n("Paste")}, {QStringLiteral("edit_cut"), i18n("Cut")},
                                      {QStringLiteral("edit_copy"), i18n("Copy")}, {QStringLiteral("format_painter"), i18n("Format Painter")}},
                                     RibbonGroup::Clipboard};
-        const RibbonGroup editing{i18n("Editing"), {{QStringLiteral("ribbon_edit_find"), i18n("Find")},
-                                                   {QStringLiteral("edit_replace"), i18n("Replace")},
-                                                   {QStringLiteral("ribbon_edit_select"), i18n("Select")}}, RibbonGroup::IconStacked};
-        const RibbonGroup assistant{i18n("AI Assistant"), {{QStringLiteral("ribbon_ai_assistant"), i18n("AI Assistant")}}, RibbonGroup::CompactStacked};
+        const RibbonGroup editing{i18n("Editing"),
+                                  {{QStringLiteral("ribbon_edit_find"), i18n("Find")},
+                                   {QStringLiteral("edit_replace"), i18n("Replace")},
+                                   {QStringLiteral("ribbon_edit_select"), i18n("Select")}},
+                                  RibbonGroup::IconStacked};
         const auto homeTool = QStringLiteral("TextToolFactory_ID");
         const auto addHomeGroup = [&modeBoxFactory, &findRibbonAction, &homeTool](const RibbonGroup &group, int order) {
             auto *widget = new QWidget;
@@ -1335,7 +1341,9 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         };
         addHomeGroup(clipboard, 10);
         addHomeGroup(editing, 50);
+#ifdef Q_OS_WIN
         addHomeGroup(assistant, 90);
+#endif
 
         // Microsoft Office 2026 style ribbon pages: Insert, Draw and Design
         // after Home, Mailings after References, and View and Help at the end.

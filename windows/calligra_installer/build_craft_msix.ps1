@@ -49,7 +49,7 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $aiPath = Join-Path $repo 'ai'
 $llamaPath = Join-Path $aiPath 'llama'
 # Runtime files from the llama.cpp b11960 Windows x64 CPU release.
-$aiFiles = @('words-lfm3-q4_k_m.gguf')
+$aiFiles = @('words-lfm3-q4_k_m.gguf', 'companion\CalligraAiCompanion.exe', 'companion\LICENSE.txt')
 $aiFiles += @(
     'llama-server.exe', 'llama-server-impl.dll', 'llama-common.dll',
     'llama.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-rpc.dll',
@@ -78,6 +78,13 @@ try {
     }
     foreach ($file in $aiFiles) {
         $mapping.Add(('"{0}" "ai\{1}"' -f (Join-Path $aiPath $file), $file))
+    }
+    foreach ($file in @('LFM-LICENSE.txt', 'FINE-TUNE-NOTICE.txt')) {
+        $notice = Join-Path $PSScriptRoot "ai-notices/$file"
+        if (!(Test-Path -LiteralPath $notice -PathType Leaf)) {
+            throw "Missing Store model notice: $notice"
+        }
+        $mapping.Add(('"{0}" "ai\{1}"' -f $notice, $file))
     }
 
     $applications = foreach ($app in $apps) {

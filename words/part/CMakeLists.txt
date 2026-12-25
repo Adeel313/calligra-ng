@@ -84,8 +84,6 @@ set(wordsprivate_LIB_SRCS
     dockers/KWNavigationWidget.cpp
 
     dockers/KWResearchDocker.cpp
-    dockers/KWAiAssistantDocker.cpp
-    dockers/KWAiDocumentActions.cpp
     dockers/KWResearchDockerFactory.cpp
     dockers/KWResearchWidget.cpp
 
@@ -94,6 +92,13 @@ set(wordsprivate_LIB_SRCS
     commands/KWChangePageStyleCommand.cpp
     commands/KWShapeCreateCommand.cpp
 )
+
+if(WIN32)
+    list(APPEND wordsprivate_LIB_SRCS
+        dockers/KWAiAssistantDocker.cpp
+        dockers/KWAiDocumentActions.cpp
+    )
+endif()
 
 set(wordsprivate_LIB_SRCS ${wordsprivate_LIB_SRCS}
     dockers/KWDebugDocker.cpp
