@@ -679,7 +679,7 @@ void KWAiAssistantDocker::routeCommand(const QUrl &endpoint, const QString &prom
                         "Use answer_question for how-to questions and writing without editing. "
                         "Use clarify for unsupported, ambiguous or unrelated multiple operations. Do not substitute a different operation.")
              .arg(selectionContext)}};
-    const QJsonObject user{{QStringLiteral("role"), QStringLiteral("user")}, {QStringLiteral("content"), prompt}};
+    QJsonObject user{{QStringLiteral("role"), QStringLiteral("user")}, {QStringLiteral("content"), prompt}};
     QJsonArray actions{QStringLiteral("insert_image"),
                        QStringLiteral("rephrase_text"),
                        QStringLiteral("answer_question"),
@@ -711,11 +711,26 @@ void KWAiAssistantDocker::routeCommand(const QUrl &endpoint, const QString &prom
     static const QRegularExpression draftDestination(
         QStringLiteral(R"(\b(?:append|prepend|here|cursor|insertion\s+point)\b|\b(?:at|on|to|before|after)\s+(?:(?:the|its)\s+)?(?:(?:very|absolute)\s+)?(?:top|start|beginning|end|bottom|everything)\b)"),
         QRegularExpression::CaseInsensitiveOption);
-    const bool planWriting = proseRequest.match(prompt).hasMatch() && draftDestination.match(prompt).hasMatch();
+    static const QRegularExpression addDraftToDocument(
+        QStringLiteral(
+            R"(\s+(?:(?:and\s+(?:then\s+)?|then\s+)(?:add|insert|put|place|append)(?:\s+(?:it|that|the\s+(?:result|draft)))?\s+(?:to|in|into)|(?:directly\s+)?(?:in|into))\s+(?:(?:the|this|my|current)\s+)*document[.!?]?$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto documentDestination = addDraftToDocument.match(prompt);
+    const QString draftBrief = documentDestination.hasMatch() ? prompt.left(documentDestination.capturedStart()).trimmed() : prompt;
+    const bool explicitPlacement = draftDestination.match(draftBrief).hasMatch();
+    static const QRegularExpression countedDraft(
+        QStringLiteral(R"(^(?:please\s+)?(?:write|draft|compose|generate)\s+(?:[1-5]|one|two|three|four|five)\s+paragraphs?\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const bool appendDraft = documentDestination.hasMatch() && !explicitPlacement && (requestsDraft(draftBrief) || countedDraft.match(draftBrief).hasMatch());
+    const bool planWriting = proseRequest.match(prompt).hasMatch() && (explicitPlacement || appendDraft);
+    if (appendDraft) {
+        user[QStringLiteral("content")] = draftBrief;
+    }
     const QString writeInstructions = QStringLiteral(
         "Extract arguments for the Words write_and_insert editor command. Topic is the subject and requested type of prose. "
         "Map beginning, top, before everything, and prepend to document_start. Map end, bottom, after everything, and append to document_end. "
-        "Map here and at the insertion point to cursor. Use the requested paragraph count from one to five. "
+        "Map here and at the insertion point to cursor. When placement is unspecified, use document_end. "
+        "Use the requested paragraph count from one to five. "
         "If absent choose three for an essay or one for a brief. Extract arguments only. "
         "Example: 'At the very end, add two paragraphs explaining photosynthesis' gives topic 'explain photosynthesis', "
         "placement document_end, paragraph_count 2.");
@@ -735,16 +750,18 @@ void KWAiAssistantDocker::routeCommand(const QUrl &endpoint, const QString &prom
                              {QStringLiteral("additionalProperties"), false}};
     const QJsonObject writeSchema{
         {QStringLiteral("type"), QStringLiteral("object")},
-        {QStringLiteral("properties"), QJsonObject{
-            {QStringLiteral("action"), QJsonObject{{QStringLiteral("const"), QStringLiteral("write_and_insert")}}},
-            {QStringLiteral("topic"), QJsonObject{{QStringLiteral("type"), QStringLiteral("string")},
-                                                 {QStringLiteral("minLength"), 1}, {QStringLiteral("maxLength"), 600}}},
-            {QStringLiteral("placement"), QJsonObject{{QStringLiteral("enum"), QJsonArray{
-                QStringLiteral("document_start"), QStringLiteral("document_end"), QStringLiteral("cursor")}}}},
-            {QStringLiteral("paragraph_count"), QJsonObject{{QStringLiteral("type"), QStringLiteral("integer")},
-                                                           {QStringLiteral("minimum"), 1}, {QStringLiteral("maximum"), 5}}}}},
-        {QStringLiteral("required"), QJsonArray{QStringLiteral("action"), QStringLiteral("topic"),
-                                               QStringLiteral("placement"), QStringLiteral("paragraph_count")}},
+        {QStringLiteral("properties"),
+         QJsonObject{{QStringLiteral("action"), QJsonObject{{QStringLiteral("const"), QStringLiteral("write_and_insert")}}},
+                     {QStringLiteral("topic"),
+                      QJsonObject{{QStringLiteral("type"), QStringLiteral("string")}, {QStringLiteral("minLength"), 1}, {QStringLiteral("maxLength"), 600}}},
+                     {QStringLiteral("placement"),
+                      QJsonObject{{QStringLiteral("enum"),
+                                   appendDraft ? QJsonArray{QStringLiteral("document_end")}
+                                               : QJsonArray{QStringLiteral("document_start"), QStringLiteral("document_end"), QStringLiteral("cursor")}}}},
+                     {QStringLiteral("paragraph_count"),
+                      QJsonObject{{QStringLiteral("type"), QStringLiteral("integer")}, {QStringLiteral("minimum"), 1}, {QStringLiteral("maximum"), 5}}}}},
+        {QStringLiteral("required"),
+         QJsonArray{QStringLiteral("action"), QStringLiteral("topic"), QStringLiteral("placement"), QStringLiteral("paragraph_count")}},
         {QStringLiteral("additionalProperties"), false}};
     const QJsonObject &schema = planWriting ? writeSchema : editSchema;
     const QJsonObject responseFormat{
