@@ -59,3 +59,4 @@ plugins/textediting/autocorrection/libs/autotests/data/empty-generated.xml
 # Python bytecode caches
 __pycache__/
 *.pyc
+/ai/
