@@ -586,6 +586,7 @@ void KoCharacterStyle::applyStyle(QTextCharFormat &format, bool emitSignal) cons
         format.clearProperty(property);
     }
 
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
     // Word keeps standard OpenType ligatures off for ordinary body text, and
     // Qt's PDF engine cannot map a ligature glyph back to its Unicode string.
     // Disabling them preserves both the extracted text and the glyph advances
@@ -598,6 +599,7 @@ void KoCharacterStyle::applyStyle(QTextCharFormat &format, bool emitSignal) cons
         fontFeatures.insert(tag, 0);
     }
     format.setFontFeatures(fontFeatures);
+#endif
 
     // When a family has only a light italic face, Qt can select that face for
     // a normal-weight italic run. Prefer synthesizing the slant on the face
