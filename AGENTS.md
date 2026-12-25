@@ -16,3 +16,4 @@
 
 * Use Release mode for all Calligra builds, rebuilds, and packages.
 * Exclude the Words AI assistant, its ribbon action, and all bundled AI assets from Linux builds and packages.
+* When the user says “make deb,” fetch the latest commit from `main` on the Calligra NG GitHub repository and build that commit in Release mode in Ubuntu WSL. Generate the `.deb` in the workspace’s `build` folder, install it or upgrade the existing package in WSL, and verify that the installed package version matches the artifact. Report the Git commit, package path, and installed version.

@@ -9,6 +9,7 @@
 #include <optional>
 
 class KWView;
+class QAction;
 class KoCanvasBase;
 class KoTextEditor;
 class QCheckBox;
@@ -64,7 +65,11 @@ private:
     bool insertNewlineAfterNumberedParagraph(const QString &prompt);
     bool formatNumberedParagraph(const QString &prompt);
     bool runDocumentAction(const QJsonObject &decision, const QString &prompt, int picturePosition);
-    QJsonArray documentActionNames(KoTextEditor *editor) const;
+    QJsonArray documentActionNames(KoTextEditor *editor, const QString &prompt) const;
+    QAction *editorAction(const QString &id) const;
+    bool runRegisteredCommand(const QString &prompt);
+    void showCommandInventory();
+    bool confirmDocumentChange(const QString &message);
     bool runTextAction(const QString &action, const QString &operation, const QString &target, const QString &text, int picturePosition, int paragraphNumber = 0);
     void previewRewrite(const QUrl &endpoint, const QString &prompt, const QString &target);
     const QTextTable *targetBodyTable(KoTextEditor *editor) const;

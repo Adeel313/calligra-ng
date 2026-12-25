@@ -23,10 +23,13 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLabel>
+#include <QMap>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextDocumentFragment>
@@ -37,6 +40,8 @@
 #include <QUrl>
 #include <kundo2command.h>
 #include <kundo2stack.h>
+
+#include <algorithm>
 
 namespace
 {
@@ -55,12 +60,110 @@ const QStringList formattingOperations{
 const QStringList tableOperations{
     QStringLiteral("row_above"), QStringLiteral("row_below"), QStringLiteral("column_left"), QStringLiteral("column_right"),
     QStringLiteral("delete_row"), QStringLiteral("delete_column"), QStringLiteral("merge_cells"), QStringLiteral("split_cells")};
-const QStringList editorOperations{
-    QStringLiteral("undo"), QStringLiteral("redo"), QStringLiteral("save"), QStringLiteral("save_as"), QStringLiteral("export_pdf"),
-    QStringLiteral("find"), QStringLiteral("find_replace"), QStringLiteral("go_to_page"), QStringLiteral("go_to_heading"),
-    QStringLiteral("start_document"), QStringLiteral("end_document"), QStringLiteral("select_all"),
-    QStringLiteral("page_break"), QStringLiteral("line_break"), QStringLiteral("create_header"), QStringLiteral("create_footer"),
-    QStringLiteral("paragraph_dialog"), QStringLiteral("font_dialog")};
+const QStringList editorOperations{QStringLiteral("find"),
+                                   QStringLiteral("find_replace"),
+                                   QStringLiteral("go_to_page"),
+                                   QStringLiteral("go_to_heading"),
+                                   QStringLiteral("start_document"),
+                                   QStringLiteral("end_document"),
+                                   QStringLiteral("select_all"),
+                                   QStringLiteral("page_break"),
+                                   QStringLiteral("line_break")};
+
+enum class CommandContext {
+    Document,
+    EditableText,
+    Table
+};
+enum class CheckState {
+    Toggle,
+    On,
+    Off
+};
+
+struct EditorCommand {
+    const char *name;
+    const char *actionId;
+    const char *phrases;
+    CommandContext context = CommandContext::Document;
+    CheckState checkState = CheckState::Toggle;
+    bool confirm = false;
+};
+
+using enum CommandContext;
+using enum CheckState;
+
+// Each entry uses the same handler as the corresponding Words UI action.
+// File paths, clipboard mutations and arbitrary action IDs are never model arguments.
+const EditorCommand editorCommands[] = {
+    {"undo", "edit_undo", "undo|undo last change|undo the last change"},
+    {"redo", "edit_redo", "redo|redo last change|redo the last change"},
+    {"save", "file_save", "save|save the document|save this document|save my document", Document, Toggle, true},
+    {"save_as", "file_save_as", "save as|save a copy|open save as"},
+    {"export_pdf", "file_export_pdf", "export as pdf|export to pdf|save as pdf|export pdf"},
+    {"print_preview", "file_print_preview", "print preview|show print preview|open print preview"},
+    {"document_properties", "file_documentinfo", "document properties|show document properties|open document properties"},
+    {"find", "ribbon_edit_find", "open find|show find"},
+    {"find_replace", "edit_replace", "find and replace|open find and replace|show find and replace"},
+    {"previous_page", "page_previous", "previous page|go to previous page|go to the previous page"},
+    {"next_page", "page_next", "next page|go to next page|go to the next page"},
+    {"page_setup", "format_page", "page setup|open page setup|page layout settings|open page layout settings"},
+    {"word_count_panel", "view_wordCount", "show word count|show word count panel|open word count panel", Document, On},
+    {"show_ruler", "show_ruler", "show ruler|show the ruler|turn on the ruler", Document, On},
+    {"hide_ruler", "show_ruler", "hide ruler|hide the ruler|turn off the ruler", Document, Off},
+    {"show_grid", "view_grid", "show grid|show the grid|show gridlines", Document, On},
+    {"hide_grid", "view_grid", "hide grid|hide the grid|hide gridlines", Document, Off},
+    {"show_guides", "view_show_guides", "show guides|show the guides", Document, On},
+    {"hide_guides", "view_show_guides", "hide guides|hide the guides", Document, Off},
+    {"show_formatting_marks", "view_formattingchars", "show formatting marks|show paragraph marks|show nonprinting characters", Document, On},
+    {"hide_formatting_marks", "view_formattingchars", "hide formatting marks|hide paragraph marks|hide nonprinting characters", Document, Off},
+    {"show_table_borders", "view_tableborders", "show table boundaries|show table borders", Document, On},
+    {"hide_table_borders", "view_tableborders", "hide table boundaries|hide table borders", Document, Off},
+    {"show_status_bar", "showStatusBar", "show status bar|show the status bar", Document, On},
+    {"hide_status_bar", "showStatusBar", "hide status bar|hide the status bar", Document, Off},
+    {"enter_full_screen", "view_fullscreen", "enter full screen|go full screen", Document, On},
+    {"exit_full_screen", "view_fullscreen", "exit full screen|leave full screen", Document, Off},
+    {"create_header", "insert_header", "insert a header|add a header|create a header"},
+    {"create_footer", "insert_footer", "insert a footer|add a footer|create a footer"},
+    {"insert_page_number", "insert_page_number", "insert page number|insert a page number|add a page number", EditableText},
+    {"insert_bookmark", "ribbon_insert_bookmark", "insert bookmark|insert a bookmark|add a bookmark", EditableText},
+    {"insert_special_character", "insert_specialchar", "insert special character|insert a special character|open special characters", EditableText},
+    {"insert_section", "insert_section", "insert a section|add a section", EditableText},
+    {"insert_comment", "insert_annotation", "insert a comment|add a comment|insert an annotation", EditableText},
+    {"nonbreaking_space", "nonbreaking_space", "insert a nonbreaking space|insert a non breaking space", EditableText},
+    {"nonbreaking_hyphen", "nonbreaking_hyphen", "insert a nonbreaking hyphen|insert a non breaking hyphen", EditableText},
+    {"soft_hyphen", "soft_hyphen", "insert a soft hyphen", EditableText},
+    {"superscript", "format_super", "superscript|apply superscript|make selected text superscript", EditableText, On},
+    {"subscript", "format_sub", "subscript|apply subscript|make selected text subscript", EditableText, On},
+    {"increase_font_size", "fontsizeup", "increase font size|increase the font size|make the font bigger", EditableText},
+    {"decrease_font_size", "fontsizedown", "decrease font size|decrease the font size|make the font smaller", EditableText},
+    {"table_dialog", "insert_table", "open insert table dialog|open the insert table dialog", EditableText},
+    {"table_properties", "format_table", "table properties|open table properties|open table settings", Table},
+    {"select_table", "select_table", "select table|select the table|select the current table", Table},
+    {"paragraph_dialog", "format_paragraph", "open paragraph settings|open paragraph dialog|paragraph settings", EditableText},
+    {"font_dialog", "format_font", "open font settings|open font dialog|font settings", EditableText},
+    {"manage_styles", "format_stylist", "manage styles|open style manager|open manage styles", EditableText},
+};
+
+QString commandPhrase(QString value)
+{
+    static const QRegularExpression prefix(QStringLiteral(R"(^(?:(?:please|now|could you|can you|would you)\s+)+)"));
+    static const QRegularExpression separator(QStringLiteral(R"([^\p{L}\p{N}]+)"));
+    return value.toCaseFolded().replace(separator, QStringLiteral(" ")).simplified().remove(prefix);
+}
+
+QStringList commandAliases(const EditorCommand &command)
+{
+    return QString::fromLatin1(command.phrases).split(QLatin1Char('|'));
+}
+
+const EditorCommand *registeredCommand(const QString &name)
+{
+    const auto match = std::find_if(std::begin(editorCommands), std::end(editorCommands), [&name](const EditorCommand &command) {
+        return name == QLatin1String(command.name);
+    });
+    return match == std::end(editorCommands) ? nullptr : match;
+}
 
 class InsertDocumentDraftCommand : public KUndo2Command
 {
@@ -384,7 +487,123 @@ bool applyFormatting(KoTextEditor *editor, const QString &operation, const QStri
 }
 }
 
-QJsonArray KWAiAssistantDocker::documentActionNames(KoTextEditor *editor) const
+QAction *KWAiAssistantDocker::editorAction(const QString &id) const
+{
+    if (!m_view || m_view->mainWindow()->rootView() != m_view) {
+        return nullptr;
+    }
+    if (auto *action = m_view->actionCollection()->action(id)) {
+        return action;
+    }
+    if (auto *action = m_view->mainWindow()->actionCollection()->action(id)) {
+        return action;
+    }
+    auto *tool = KoToolManager::instance()->toolById(m_canvas, QStringLiteral("TextToolFactory_ID"));
+    return tool ? tool->action(id) : nullptr;
+}
+
+bool KWAiAssistantDocker::runRegisteredCommand(const QString &prompt)
+{
+    const QString phrase = commandPhrase(prompt);
+    if (phrase == QStringLiteral("list words commands") || phrase == QStringLiteral("list words actions") || phrase == QStringLiteral("list supported commands")
+        || phrase == QStringLiteral("what can you do")) {
+        showCommandInventory();
+        return true;
+    }
+    for (const auto &command : editorCommands) {
+        if (!commandAliases(command).contains(phrase)) {
+            continue;
+        }
+        m_response->clear();
+        m_apply->setEnabled(false);
+        m_status->clear();
+        runEditorCommand(QString::fromLatin1(command.name), {});
+        return true;
+    }
+    return false;
+}
+
+void KWAiAssistantDocker::showCommandInventory()
+{
+    QStringList connected;
+    QSet<QString> connectedIds;
+    for (const auto &command : editorCommands) {
+        const QString id = QString::fromLatin1(command.actionId);
+        connectedIds.insert(id);
+        if (auto *action = editorAction(id)) {
+            const QString phrase = commandAliases(command).first();
+            connected.append(action->isEnabled() ? phrase : i18n("%1 (unavailable here)", phrase));
+        }
+    }
+    QStringList textCommands = textOperations.keys() + formattingOperations + editorOperations + tableOperations;
+    textCommands.append({QStringLiteral("insert_table"),
+                         QStringLiteral("move_table_to_start"),
+                         QStringLiteral("delete_numbered_paragraph"),
+                         QStringLiteral("delete_first_paragraphs"),
+                         QStringLiteral("insert_image"),
+                         QStringLiteral("rephrase_selection")});
+    for (QString &name : textCommands) {
+        name.replace(QLatin1Char('_'), QLatin1Char(' '));
+    }
+    textCommands.removeDuplicates();
+    textCommands.sort();
+    connected.sort();
+
+    QMap<QString, QString> other;
+    if (m_view && m_view->mainWindow()->rootView() == m_view) {
+        const auto collect = [&other, &connectedIds](QAction *action, const QString &id) {
+            if (!id.isEmpty() && !connectedIds.contains(id) && !action->text().isEmpty() && !action->isSeparator()) {
+                QString label = action->text();
+                label.remove(QLatin1Char('&'));
+                other.insert(id, i18n("%1 [%2]", label, id));
+            }
+        };
+        for (auto *collection : {m_view->actionCollection(), m_view->mainWindow()->actionCollection()}) {
+            for (auto *action : collection->actions()) {
+                collect(action, action->objectName());
+            }
+        }
+        if (auto *tool = KoToolManager::instance()->toolById(m_canvas, QStringLiteral("TextToolFactory_ID"))) {
+            const auto actions = tool->actions();
+            for (auto it = actions.cbegin(); it != actions.cend(); ++it) {
+                collect(it.value(), it.key());
+            }
+        }
+    }
+
+    m_status->clear();
+    m_apply->setEnabled(false);
+    m_response->setPlainText(i18n("Direct Words commands\n%1\n\nText and document actions\n%2\n\nOther Words action IDs for this view\n%3",
+                                  connected.join(QLatin1Char('\n')),
+                                  textCommands.join(QLatin1Char('\n')),
+                                  other.values().join(QLatin1Char('\n'))));
+}
+
+bool KWAiAssistantDocker::confirmDocumentChange(const QString &message)
+{
+    if (!m_view || m_view->mainWindow()->rootView() != m_view) {
+        m_status->setText(i18n("Open the target document first."));
+        return false;
+    }
+    const QPointer<KoTextEditor> editor = bodyEditor();
+    const int revision = editor ? editor->document()->revision() : -1;
+    const QPointer<KoTextEditor> cursorEditor = activeEditor();
+    const int position = cursorEditor ? cursorEditor->position() : -1;
+    const int anchor = cursorEditor ? cursorEditor->anchor() : -1;
+    if (QMessageBox::question(this, i18n("Confirm AI action"), message, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+        m_status->setText(i18n("Action cancelled."));
+        return false;
+    }
+    if (!m_view || m_view->mainWindow()->rootView() != m_view
+        || (revision >= 0 && (!editor || editor != bodyEditor() || editor->document()->revision() != revision))
+        || (position >= 0 && (!cursorEditor || cursorEditor != activeEditor() || cursorEditor->position() != position || cursorEditor->anchor() != anchor))) {
+        m_status->setText(i18n("The document changed. Send the command again."));
+        return false;
+    }
+    return true;
+}
+
+QJsonArray KWAiAssistantDocker::documentActionNames(KoTextEditor *editor, const QString &prompt) const
 {
     QJsonArray names;
     QStringList textNames = textOperations.keys();
@@ -398,6 +617,22 @@ QJsonArray KWAiAssistantDocker::documentActionNames(KoTextEditor *editor) const
     names.append(QStringLiteral("delete_first_paragraphs"));
     if (editor && editor->currentTable()) {
         for (const QString &name : tableOperations) {
+            names.append(name);
+        }
+    }
+    const QString phrase = QLatin1Char(' ') + commandPhrase(prompt) + QLatin1Char(' ');
+    for (const auto &command : editorCommands) {
+        const QString name = QString::fromLatin1(command.name);
+        auto *action = editorAction(QString::fromLatin1(command.actionId));
+        if (names.contains(name) || !action || !action->isEnabled() || command.confirm
+            || (command.context != Document && (!editor || !canEditDocument() || editor->isEditProtected()))
+            || (command.context == Table && !editor->currentTable())) {
+            continue;
+        }
+        const auto aliases = commandAliases(command);
+        if (std::any_of(aliases.cbegin(), aliases.cend(), [&phrase](const QString &alias) {
+                return phrase.contains(QLatin1Char(' ') + alias + QLatin1Char(' '));
+            })) {
             names.append(name);
         }
     }
@@ -643,7 +878,7 @@ bool KWAiAssistantDocker::runDocumentAction(const QJsonObject &decision, const Q
         }
         return true;
     }
-    if (editorOperations.contains(action)) {
+    if (editorOperations.contains(action) || registeredCommand(action)) {
         if (!runEditorCommand(operation, text)) {
             m_status->setText(i18n("That Words command is unavailable in the current document."));
         }
@@ -726,6 +961,9 @@ bool KWAiAssistantDocker::runTextAction(const QString &action, const QString &op
             return true;
         }
     } else if (operation == QStringLiteral("remove_literal")) {
+        if (target == QStringLiteral("document") && !confirmDocumentChange(i18n("Remove all matching text throughout the document?"))) {
+            return true;
+        }
         const int count = removeLiteral(editor, range, text);
         if (count == 0) {
             restore();
@@ -1043,6 +1281,9 @@ void KWAiAssistantDocker::replaceTextMatches(const QString &search, const QStrin
         m_status->setText(tableOnly ? i18n("The text was not found in the table.") : i18n("The text was not found in the document."));
         return;
     }
+    if (!confirmDocumentChange(i18np("Replace %1 match with the requested text?", "Replace %1 matches with the requested text?", matches.size()))) {
+        return;
+    }
 
     const int anchor = editor->anchor();
     const int position = editor->position();
@@ -1293,30 +1534,41 @@ bool KWAiAssistantDocker::runEditorCommand(const QString &operation, const QStri
         }
         return true;
     }
-    static const QHash<QString, QString> commands{
-        {QStringLiteral("undo"), QStringLiteral("edit_undo")}, {QStringLiteral("redo"), QStringLiteral("edit_redo")},
-        {QStringLiteral("save"), QStringLiteral("file_save")}, {QStringLiteral("save_as"), QStringLiteral("file_save_as")},
-        {QStringLiteral("export_pdf"), QStringLiteral("file_export_pdf")},
-        {QStringLiteral("create_header"), QStringLiteral("insert_header")}, {QStringLiteral("create_footer"), QStringLiteral("insert_footer")},
-        {QStringLiteral("table_dialog"), QStringLiteral("insert_table")}, {QStringLiteral("paragraph_dialog"), QStringLiteral("format_paragraph")},
-        {QStringLiteral("font_dialog"), QStringLiteral("format_font")},
-        {QStringLiteral("find"), QStringLiteral("ribbon_edit_find")}, {QStringLiteral("find_replace"), QStringLiteral("edit_replace")}};
-    const QString id = commands.value(operation);
-    if (id.isEmpty()) {
+    const auto *command = registeredCommand(operation);
+    if (!command) {
         return false;
     }
-    QAction *action = m_view->actionCollection()->action(id);
-    if (!action) {
-        action = m_view->mainWindow()->actionCollection()->action(id);
-    }
-    if (!action) {
-        if (auto *tool = KoToolManager::instance()->toolById(m_canvas, QStringLiteral("TextToolFactory_ID"))) {
-            action = tool->action(id);
+    if (command->context != Document) {
+        auto *editor = activeEditor();
+        if (!canEditDocument() || !editor || editor->isEditProtected()) {
+            m_status->setText(i18n("Place the cursor in editable text for this command."));
+            return true;
+        }
+        if (command->context == Table && !editor->currentTable()) {
+            m_status->setText(i18n("Place the cursor inside a table for this command."));
+            return true;
         }
     }
+    const QString id = QString::fromLatin1(command->actionId);
+    QPointer<QAction> action = editorAction(id);
     if (!action || !action->isEnabled()) {
-        return false;
+        m_status->setText(i18n("That Words command is unavailable in the current view."));
+        return true;
     }
+    if (command->confirm && !confirmDocumentChange(i18n("Save changes to the current document?"))) {
+        return true;
+    }
+    if (!action || !action->isEnabled() || editorAction(id) != action) {
+        m_status->setText(i18n("That Words command is no longer available."));
+        return true;
+    }
+    if (command->checkState != Toggle && action->isCheckable()) {
+        if (action->isChecked() == (command->checkState == On)) {
+            m_status->setText(i18n("The requested setting is already active."));
+            return true;
+        }
+    }
+    m_status->setText(i18n("Ran Words command: %1.", action->text().remove(QLatin1Char('&'))));
     action->trigger();
     return true;
 }

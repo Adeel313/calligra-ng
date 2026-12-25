@@ -177,7 +177,10 @@ void KWAiAssistantDocker::send()
         m_status->setText(i18n("Enter a prompt."));
         return;
     }
-    if (m_reply) {
+    if (m_reply || !m_send->isEnabled()) {
+        return;
+    }
+    if (runRegisteredCommand(prompt)) {
         return;
     }
 
@@ -206,7 +209,7 @@ void KWAiAssistantDocker::send()
         const int end = editor->document()->characterCount() - 1;
         if (end == 0) {
             m_status->setText(i18n("The document body is already empty."));
-        } else if (removeText(editor, 0, end)) {
+        } else if (confirmDocumentChange(i18n("Clear the entire document body?")) && removeText(editor, 0, end)) {
             m_status->setText(i18n("Cleared the document body. Use Undo to restore it."));
         }
         return;
@@ -218,7 +221,9 @@ void KWAiAssistantDocker::send()
     if (deleteWholeTable.match(prompt).hasMatch()) {
         m_response->clear();
         m_apply->setEnabled(false);
-        deleteTable();
+        if (confirmDocumentChange(i18n("Delete the table at the current target?"))) {
+            deleteTable();
+        }
         return;
     }
 
@@ -432,6 +437,13 @@ void KWAiAssistantDocker::waitForBundledServer(const QUrl &endpoint, const QStri
 
 void KWAiAssistantDocker::sendToModel(const QUrl &endpoint, const QString &prompt)
 {
+    static const QRegularExpression howToQuestion(
+        QStringLiteral(R"(^(?:please\s+)?(?:how\s+(?:do|can|should|would|could)\s+i\b|how\s+to\b|show\s+me\s+how\b))"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (howToQuestion.match(prompt).hasMatch()) {
+        request(endpoint, prompt, m_includeSelection->isChecked());
+        return;
+    }
     static const QRegularExpression tableDraftPattern(
         QStringLiteral(R"(^(?:please\s+)?(?:write|draft|generate|compose)\s+([1-9])(?:\s*(?:-|\x{2013}|to)\s*([1-9]))?\s+lines?\s+(?:on|about)\s+(.+?)\s+(?:in|into)\s+(?:the\s+)?first\s+column\s+of\s+(?:(?:the|this)\s+)?(?:existing\s+)?table[.!]?$)"),
         QRegularExpression::CaseInsensitiveOption);
@@ -676,7 +688,7 @@ void KWAiAssistantDocker::routeCommand(const QUrl &endpoint, const QString &prom
         actions.append(QStringLiteral("rephrase_selection"));
     }
     const bool allowDeletion = requestsDeletion(prompt);
-    for (const auto &name : documentActionNames(editor)) {
+    for (const auto &name : documentActionNames(editor, prompt)) {
         if (allowDeletion || (name != QStringLiteral("delete_text") && name != QStringLiteral("delete_numbered_paragraph")
                               && name != QStringLiteral("delete_first_paragraphs") && name != QStringLiteral("remove_literal")
                               && name != QStringLiteral("delete_row") && name != QStringLiteral("delete_column"))) {
@@ -689,7 +701,9 @@ void KWAiAssistantDocker::routeCommand(const QUrl &endpoint, const QString &prom
         availableActions.append(action.toString());
     }
     const QString commandInstructions = instructions.value(QStringLiteral("content")).toString()
-        + QStringLiteral("\nAvailable editor actions: %1.\n%2\nUse answer_question for questions about the document or its tables.")
+        + QStringLiteral(
+              "\nAvailable editor actions: %1.\n%2\nUse answer_question for questions about the document or its tables. "
+              "Use a named interface command only when the user explicitly asks to run it. Use clarify for a missing target or unsupported request.")
               .arg(availableActions.join(QStringLiteral(", ")), documentContext());
     static const QRegularExpression proseRequest(
         QStringLiteral(R"(\b(?:write|draft|compose|generate)\b|\b(?:add|insert|put|place|append|prepend|create)\b.*\b(?:essay|paragraphs?|introduction|conclusion|summary|article|report|note|letter|story|email|prose)\b)"),
@@ -785,10 +799,14 @@ void KWAiAssistantDocker::routeCommand(const QUrl &endpoint, const QString &prom
             return;
         }
         const auto textValue = decision.value(QStringLiteral("text"));
-        if (!draft && !writeAndInsert && (decision.size() != 3 || !textValue.isString() || !actions.contains(action)
-                       || !decision.value(QStringLiteral("target")).isString() || action == QStringLiteral("clarify")
-                       || choice.value(QStringLiteral("finish_reason")).toString() == QStringLiteral("length"))) {
-            m_status->setText(i18n("Describe one document action and its target."));
+        if (!draft && action == QStringLiteral("clarify")) {
+            m_status->setText(i18n("I couldn’t match this to one available command. Specify the action and target, or type “list Words commands”."));
+            return;
+        }
+        if (!draft && !writeAndInsert
+            && (decision.size() != 3 || !textValue.isString() || !actions.contains(action) || !decision.value(QStringLiteral("target")).isString()
+                || choice.value(QStringLiteral("finish_reason")).toString() == QStringLiteral("length"))) {
+            m_status->setText(i18n("The model didn’t return a complete supported command. Try one action at a time."));
             return;
         }
         KoTextEditor *currentEditor = activeEditor();
@@ -800,14 +818,11 @@ void KWAiAssistantDocker::routeCommand(const QUrl &endpoint, const QString &prom
             return;
         }
 
-        static const QRegularExpression howToQuestion(
-            QStringLiteral(R"(^(?:please\s+)?(?:how\s+(?:do|can|should|would|could)\s+i\b|how\s+to\b|show\s+me\s+how\b))"),
-            QRegularExpression::CaseInsensitiveOption);
         m_status->clear();
         static const QRegularExpression existingPictureTarget(
             QStringLiteral(R"(\b(?:after|below|under|following)\s+(?:(?:the|this|that|selected|existing|inline)\s+)*(?:image|picture|photo)\b)"),
             QRegularExpression::CaseInsensitiveOption);
-        if (writeAndInsert && !howToQuestion.match(prompt).hasMatch()) {
+        if (writeAndInsert) {
             const QString topic = decision.value(QStringLiteral("topic")).toString().trimmed();
             const QString target = decision.value(QStringLiteral("placement")).toString();
             const int paragraphCount = decision.value(QStringLiteral("paragraph_count")).toInt();
@@ -829,7 +844,7 @@ void KWAiAssistantDocker::routeCommand(const QUrl &endpoint, const QString &prom
             request(endpoint, draftPrompt, false, targetEditor, std::nullopt, DocumentDraft{placement, paragraphCount});
             return;
         }
-        if (action == QStringLiteral("answer_question") || howToQuestion.match(prompt).hasMatch()) {
+        if (action == QStringLiteral("answer_question")) {
             request(endpoint, prompt, includeSelection);
         } else if (action == QStringLiteral("insert_image")) {
             static const QRegularExpression textInstruction(
