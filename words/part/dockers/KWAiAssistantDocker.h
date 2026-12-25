@@ -12,6 +12,7 @@ class KWView;
 class KoCanvasBase;
 class KoTextEditor;
 class QCheckBox;
+class QDeadlineTimer;
 class QLabel;
 class QLineEdit;
 class QMainWindow;
@@ -32,6 +33,10 @@ public:
 
 private:
     void send();
+    void sendToModel(const QUrl &endpoint, const QString &prompt);
+#ifdef Q_OS_WIN
+    void waitForBundledServer(const QUrl &endpoint, const QString &prompt, QDeadlineTimer deadline);
+#endif
     QString documentContext() const;
     QString retrieveDocumentPassages(const QString &query) const;
     void routeCommand(const QUrl &endpoint, const QString &prompt);

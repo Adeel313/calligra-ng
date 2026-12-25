@@ -20,6 +20,10 @@
 #include <KoTextDocument.h>
 #include <KoTextEditor.h>
 #include <QCheckBox>
+#include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QDir>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHostAddress>
@@ -32,6 +36,7 @@
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSet>
@@ -39,15 +44,29 @@
 #include <QTextDocument>
 #include <QTextFrame>
 #include <QTextTable>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 
 namespace
 {
 const auto chatCompletionsPath = QStringLiteral("/v1/chat/completions");
 const auto defaultGgufEndpoint = QStringLiteral("http://127.0.0.1:18081") + chatCompletionsPath;
 const auto defaultGgufModel = QStringLiteral("words-lfm3-q4_k_m.gguf");
+
+#ifdef Q_OS_WIN
+QProcess *bundledServer()
+{
+    // All document windows in this Words process share one model instance.
+    static auto *server = new QProcess(QCoreApplication::instance());
+    return server;
+}
+#endif
 
 bool isLocalEndpoint(const QUrl &endpoint)
 {
@@ -354,6 +373,77 @@ void KWAiAssistantDocker::send()
         m_status->setText(i18n("Enter a local HTTP or HTTPS endpoint."));
         return;
     }
+#ifdef Q_OS_WIN
+    const QDir aiDirectory(QCoreApplication::applicationDirPath() + QStringLiteral("/../ai"));
+    const QString executable = aiDirectory.absoluteFilePath(QStringLiteral("llama/llama-server.exe"));
+    const QString model = aiDirectory.absoluteFilePath(defaultGgufModel);
+    if (endpoint == QUrl(defaultGgufEndpoint) && (QFileInfo::exists(executable) || QFileInfo::exists(model))) {
+        if (!QFileInfo(executable).isFile() || !QFileInfo(model).isFile()) {
+            m_status->setText(i18n("The bundled AI server or model is missing."));
+            return;
+        }
+        auto *server = bundledServer();
+        if (server->state() == QProcess::NotRunning) {
+            server->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *arguments) {
+                arguments->flags |= CREATE_NO_WINDOW;
+            });
+            server->setStandardOutputFile(QProcess::nullDevice());
+            server->setStandardErrorFile(QProcess::nullDevice());
+            server->start(executable,
+                          {QStringLiteral("--model"),
+                           model,
+                           QStringLiteral("--alias"),
+                           defaultGgufModel,
+                           QStringLiteral("--host"),
+                           endpoint.host(),
+                           QStringLiteral("--port"),
+                           QString::number(endpoint.port()),
+                           QStringLiteral("--ctx-size"),
+                           QStringLiteral("4096"),
+                           QStringLiteral("--parallel"),
+                           QStringLiteral("1")});
+        }
+        m_send->setEnabled(false);
+        m_status->setText(i18n("Starting the local AI model…"));
+        waitForBundledServer(endpoint, prompt, QDeadlineTimer(60000));
+        return;
+    }
+#endif
+    sendToModel(endpoint, prompt);
+}
+
+#ifdef Q_OS_WIN
+void KWAiAssistantDocker::waitForBundledServer(const QUrl &endpoint, const QString &prompt, QDeadlineTimer deadline)
+{
+    if (bundledServer()->state() == QProcess::NotRunning || deadline.hasExpired()) {
+        m_send->setEnabled(true);
+        m_status->setText(i18n("The bundled AI server did not start. Check that port %1 is available, then try again.", endpoint.port()));
+        return;
+    }
+    QUrl healthUrl(endpoint);
+    healthUrl.setPath(QStringLiteral("/health"));
+    auto healthRequest = assistantRequest(healthUrl);
+    healthRequest.setTransferTimeout(1000);
+    auto *reply = m_network->get(healthRequest);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, endpoint, prompt, deadline] {
+        const auto status = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("status")).toString();
+        const bool ready = reply->error() == QNetworkReply::NoError && status == QStringLiteral("ok") && bundledServer()->state() == QProcess::Running;
+        reply->deleteLater();
+        if (ready) {
+            m_send->setEnabled(true);
+            m_status->clear();
+            sendToModel(endpoint, prompt);
+            return;
+        }
+        QTimer::singleShot(250, this, [this, endpoint, prompt, deadline] {
+            waitForBundledServer(endpoint, prompt, deadline);
+        });
+    });
+}
+#endif
+
+void KWAiAssistantDocker::sendToModel(const QUrl &endpoint, const QString &prompt)
+{
     static const QRegularExpression tableDraftPattern(
         QStringLiteral(R"(^(?:please\s+)?(?:write|draft|generate|compose)\s+([1-9])(?:\s*(?:-|\x{2013}|to)\s*([1-9]))?\s+lines?\s+(?:on|about)\s+(.+?)\s+(?:in|into)\s+(?:the\s+)?first\s+column\s+of\s+(?:(?:the|this)\s+)?(?:existing\s+)?table[.!]?$)"),
         QRegularExpression::CaseInsensitiveOption);
