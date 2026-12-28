@@ -305,8 +305,27 @@ KoFilter::ConversionStatus DocxImport::parseParts(KoOdfWriters *writers, MSOOXML
             context.m_bulletStyles = mainContext.m_bulletStyles;
             // TODO: m_abstractNumIDs and m_namedDefaultStyles might be needed
 
+            const auto extendedPath = relationships->targetForType(documentPath, documentFile,
+                QStringLiteral("http://schemas.microsoft.com/office/2011/relationships/commentsExtended"));
+            if (!extendedPath.isEmpty()) {
+                KoXmlDocument extended;
+                RETURN_IF_ERROR(loadAndParse(extendedPath, extended, errorMessage))
+                const auto ns = QStringLiteral("http://schemas.microsoft.com/office/word/2012/wordml");
+                for (auto child = extended.documentElement().firstChild(); !child.isNull(); child = child.nextSibling()) {
+                    const auto node = child.toElement();
+                    if (node.isNull()) {
+                        continue;
+                    }
+                    const auto done = node.attributeNS(ns, QStringLiteral("done"));
+                    if (node.namespaceURI() == ns && node.localName() == QLatin1String("commentEx")
+                        && (done == QLatin1String("1") || done == QLatin1String("true"))) {
+                        context.m_resolvedCommentParagraphs.insert(node.attributeNS(ns, QStringLiteral("paraId")));
+                    }
+                }
+            }
             RETURN_IF_ERROR(loadAndParseDocumentFromFileIfExists(commentPathAndFile, &commentReader, writers, errorMessage, &context))
             mainContext.m_comments = context.m_comments;
+            mainContext.m_resolvedComments = context.m_resolvedComments;
         }
 
         reportProgress(40);

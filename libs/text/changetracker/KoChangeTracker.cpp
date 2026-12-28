@@ -381,6 +381,9 @@ void KoChangeTracker::loadOdfChanges(const KoXmlElement &element)
                             } else if (region.localName() == "deletion") {
                                 changeElement = new KoChangeTrackerElement(kundo2_noi18n(tag.attributeNS(KoXmlNS::text, "id")), KoGenChange::DeleteChange);
                             }
+                            if (!changeElement) {
+                                continue;
+                            }
                             KoXmlElement metadata = region.namedItemNS(KoXmlNS::office, "change-info").toElement();
                             if (!metadata.isNull()) {
                                 KoXmlElement date = metadata.namedItem("dc:date").toElement();
@@ -388,7 +391,7 @@ void KoChangeTracker::loadOdfChanges(const KoXmlElement &element)
                                     changeElement->setDate(date.text());
                                 }
                                 KoXmlElement creator = metadata.namedItem("dc:creator").toElement();
-                                if (!date.isNull()) {
+                                if (!creator.isNull()) {
                                     changeElement->setCreator(creator.text());
                                 }
                                 // TODO load comments
@@ -398,7 +401,7 @@ void KoChangeTracker::loadOdfChanges(const KoXmlElement &element)
                                                                     changeElement->setCreator(creator.text());
                                                                 }*/
                             }
-                            changeElement->setEnabled(d->recordChanges);
+                            changeElement->setEnabled(true);
                             d->changes.insert(d->changeId, changeElement);
                             d->loadedChanges.insert(tag.attributeNS(KoXmlNS::text, "id"), d->changeId++);
                         }

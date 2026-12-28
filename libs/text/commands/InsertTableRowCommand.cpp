@@ -48,8 +48,22 @@ void InsertTableRowCommand::redo()
         QTextTableCell cell = m_table->cellAt(*m_textEditor->cursor());
         m_row = cell.row() + (m_below ? 1 : 0);
         m_style = carsManager.rowStyle(cell.row());
+        m_textEditor->cursor()->beginEditBlock();
         m_table->insertRows(m_row, 1);
         carsManager.insertRows(m_row, 1, m_style);
+
+        const int sourceRow = m_below ? m_row - 1 : m_row + 1;
+        for (int column = 0; column < m_table->columns(); ++column) {
+            const auto source = m_table->cellAt(sourceRow, column);
+            const auto destination = m_table->cellAt(m_row, column);
+            if (destination.row() != m_row || destination.column() != column) {
+                continue;
+            }
+            auto cursor = destination.firstCursorPosition();
+            auto format = cursor.blockFormat();
+            format.setAlignment(source.firstCursorPosition().blockFormat().alignment());
+            cursor.setBlockFormat(format);
+        }
 
         if (m_below && m_row == m_table->rows() - 1) {
             // Copy the cells styles. when Qt doesn't do it for us
@@ -60,5 +74,6 @@ void InsertTableRowCommand::redo()
                 cell.setFormat(format);
             }
         }
+        m_textEditor->cursor()->endEditBlock();
     }
 }

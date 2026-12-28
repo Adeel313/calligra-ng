@@ -1052,6 +1052,11 @@ void KoCharacterStyle::setBackground(const QBrush &brush)
 {
     d->setProperty(QTextFormat::BackgroundBrush, brush);
 }
+
+void KoCharacterStyle::setTextHighlight(const QString &color)
+{
+    d->setProperty(TextHighlight, color);
+}
 void KoCharacterStyle::setForeground(const QBrush &brush)
 {
     d->setProperty(QTextFormat::ForegroundBrush, brush);
@@ -1922,6 +1927,15 @@ void KoCharacterStyle::loadOdfProperties(KoShapeLoadingContext &scontext)
         }
         setBackground(brush);
     }
+    const QString highlight = styleStack.property(KoXmlNS::calligra, "text-highlight");
+    if (!highlight.isEmpty()) {
+        setTextHighlight(highlight);
+        const QColor highlightColor(highlight);
+        if (highlightColor.isValid()) {
+            d->setProperty(TextHighlightShading, styleStack.property(KoXmlNS::calligra, "text-highlight-shading"));
+            setBackground(QBrush(highlightColor));
+        }
+    }
 
     // The style:use-window-font-color attribute specifies whether or not the window foreground color should be as used as the foreground color for a light
     // background color and white for a dark background color.
@@ -2151,6 +2165,25 @@ void KoCharacterStyle::saveOdf(KoGenStyle &style) const
         style.addAttribute("style:display-name", d->name);
     }
     QList<int> keys = d->stylesPrivate.keys();
+    const QString highlight = d->stylesPrivate.value(TextHighlight).toString();
+    if (!highlight.isEmpty()) {
+        style.addProperty("calligra:text-highlight", highlight, KoGenStyle::TextType);
+        const QColor highlightColor(highlight);
+        if (highlightColor.isValid()) {
+            // Display the highlight in ODF readers while retaining any independent Word shading.
+            QString shading = d->stylesPrivate.value(TextHighlightShading).toString();
+            const QBrush brush = d->stylesPrivate.value(QTextFormat::BackgroundBrush).value<QBrush>();
+            if (brush.style() != Qt::NoBrush
+                && (!d->stylesPrivate.contains(TextHighlightShading) || brush.color() != highlightColor)) {
+                shading = brush.color().name();
+            }
+            style.addProperty("fo:background-color", highlight, KoGenStyle::TextType);
+            if (!shading.isEmpty()) {
+                style.addProperty("calligra:text-highlight-shading", shading, KoGenStyle::TextType);
+            }
+            keys.removeAll(QTextFormat::BackgroundBrush);
+        }
+    }
     foreach (int key, keys) {
         if (key == QTextFormat::FontWeight) {
             bool ok = false;

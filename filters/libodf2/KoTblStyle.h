@@ -102,6 +102,8 @@ public:
     /// True when w:tblpPr anchored the table to the page: the y offset is
     /// measured from the top of the page, not from the text flow.
     void setTablePageAnchored(bool anchored);
+    void setAutoFitMode(const QString &mode);
+    void setTableBorders(const QString &borders);
     bool tablePageAnchored() const;
 
     enum KeepWithNext {
@@ -156,6 +158,8 @@ private:
     int m_numberHeadingRows = 0;
     QPointF m_tableOffset;
     bool m_tablePageAnchored = false;
+    QString m_autoFitMode;
+    QString m_tableBorders;
     // TODO style:page-number
     // TODO style:shadow
     // TODO style:background-image

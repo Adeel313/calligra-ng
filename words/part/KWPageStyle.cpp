@@ -32,6 +32,9 @@ void KWPageStylePrivate::clear()
     headerMinimumHeight = 10; // includes spacing
     footerMinimumHeight = 10; // includes spacing
     docxBodyBottomMargin.reset();
+    docxHeaderOffset.reset();
+    docxFooterOffset.reset();
+    docxSingleColumnGap.reset();
     headers = Words::HFTypeNone;
     footers = Words::HFTypeNone;
     pageUsage = KWPageStyle::AllPages;
@@ -289,6 +292,15 @@ KoGenStyle KWPageStyle::saveOdf(KoShapeSavingContext *context) const
     }
 
     // save column data
+    if (d->docxHeaderOffset) {
+        pageLayout.addPropertyPt("calligra:docx-header-offset", *d->docxHeaderOffset);
+    }
+    if (d->docxFooterOffset) {
+        pageLayout.addPropertyPt("calligra:docx-footer-offset", *d->docxFooterOffset);
+    }
+    if (d->docxSingleColumnGap) {
+        pageLayout.addPropertyPt("calligra:docx-single-column-gap", *d->docxSingleColumnGap);
+    }
     d->columns.saveOdf(pageLayout);
 
     //<style:footnote-sep style:adjustment="left" style:width="0.5pt" style:rel-width="20%" style:line-style="solid"/>
@@ -344,6 +356,9 @@ KoGenStyle KWPageStyle::saveOdf(KoShapeSavingContext *context) const
 void KWPageStyle::loadOdf(KoOdfLoadingContext &context, const KoXmlElement &masterNode, const KoXmlElement &style, KoDocumentResourceManager *documentResources)
 {
     d->docxBodyBottomMargin.reset();
+    d->docxHeaderOffset.reset();
+    d->docxFooterOffset.reset();
+    d->docxSingleColumnGap.reset();
     d->restartNumberingOnAnyPage = false;
     d->pageLayout.loadOdf(style);
     KoXmlElement props = KoXml::namedItemNS(style, KoXmlNS::style, "page-layout-properties");
@@ -369,6 +384,18 @@ void KWPageStyle::loadOdf(KoOdfLoadingContext &context, const KoXmlElement &mast
         d->pageUsage = AllPages;
     }
 
+    const auto headerOffset = props.attributeNS(KoXmlNS::calligra, "docx-header-offset");
+    const auto footerOffset = props.attributeNS(KoXmlNS::calligra, "docx-footer-offset");
+    if (!headerOffset.isEmpty()) {
+        d->docxHeaderOffset = KoUnit::parseValue(headerOffset);
+    }
+    if (!footerOffset.isEmpty()) {
+        d->docxFooterOffset = KoUnit::parseValue(footerOffset);
+    }
+    const auto singleColumnGap = props.attributeNS(KoXmlNS::calligra, "docx-single-column-gap");
+    if (!singleColumnGap.isEmpty()) {
+        d->docxSingleColumnGap = KoUnit::parseValue(singleColumnGap);
+    }
     d->columns.loadOdf(props);
 
     KoXmlElement header = KoXml::namedItemNS(style, KoXmlNS::style, "header-style");

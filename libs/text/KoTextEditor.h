@@ -216,6 +216,7 @@ public Q_SLOTS:
     void setTextColor(const QColor &color);
 
     void setTextBackgroundColor(const QColor &color);
+    void setTextHighlightColor(const QColor &color);
 
     void setStyle(KoParagraphStyle *style);
 

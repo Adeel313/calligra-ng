@@ -505,6 +505,17 @@ void KoTableStyle::loadOdfProperties(KoStyleStack &styleStack)
         setTablePageAnchored(styleStack.property(KoXmlNS::calligra, "table-page-anchored") == "true");
     }
 
+    const QString autoFit = styleStack.property(KoXmlNS::calligra, "table-autofit");
+    if (autoFit == QLatin1String("contents") || autoFit == QLatin1String("window")) {
+        setProperty(AutoFitMode, autoFit == QLatin1String("contents") ? AutoFitContents : AutoFitWindow);
+    }
+    if (styleStack.hasProperty(KoXmlNS::calligra, "docx-table-style-id")) {
+        setProperty(DocxTableStyleId, styleStack.property(KoXmlNS::calligra, "docx-table-style-id"));
+    }
+    if (styleStack.hasProperty(KoXmlNS::calligra, "table-borders")) {
+        setProperty(TableBorders, styleStack.property(KoXmlNS::calligra, "table-borders"));
+    }
+
     // Width
     if (styleStack.hasProperty(KoXmlNS::style, "width")) {
         setWidth(QTextLength(QTextLength::FixedLength, KoUnit::parseValue(styleStack.property(KoXmlNS::style, "width"))));
@@ -617,6 +628,9 @@ bool KoTableStyle::isEmpty() const
 
 void KoTableStyle::saveOdf(KoGenStyle &style)
 {
+    if (!masterPageName().isEmpty()) {
+        style.addAttribute("style:master-page-name", masterPageName());
+    }
     QList<int> keys = d->stylesPrivate.keys();
     if ((hasProperty(QTextFormat::FrameLeftMargin)) && (hasProperty(QTextFormat::FrameRightMargin)) && (hasProperty(QTextFormat::FrameTopMargin))
         && (hasProperty(QTextFormat::FrameBottomMargin)) && (rightMargin() == leftMargin()) && (leftMargin() == topMargin())
@@ -688,6 +702,15 @@ void KoTableStyle::saveOdf(KoGenStyle &style)
             style.addProperty("calligra:table-offset-x", QString::number(value(TableOffsetX).toReal()) + "pt", KoGenStyle::TableType);
         } else if (key == KoTableStyle::TableOffsetY) {
             style.addProperty("calligra:table-offset-y", QString::number(value(TableOffsetY).toReal()) + "pt", KoGenStyle::TableType);
+        } else if (key == KoTableStyle::AutoFitMode) {
+            const int mode = value(AutoFitMode).toInt();
+            if (mode == AutoFitContents || mode == AutoFitWindow) {
+                style.addProperty("calligra:table-autofit", mode == AutoFitContents ? "contents" : "window", KoGenStyle::TableType);
+            }
+        } else if (key == KoTableStyle::DocxTableStyleId) {
+            style.addProperty("calligra:docx-table-style-id", value(DocxTableStyleId).toString(), KoGenStyle::TableType);
+        } else if (key == KoTableStyle::TableBorders) {
+            style.addProperty("calligra:table-borders", value(TableBorders).toString(), KoGenStyle::TableType);
         } else if (key == KoTableStyle::TablePageAnchored) {
             style.addProperty("calligra:table-page-anchored", tablePageAnchored() ? "true" : "false", KoGenStyle::TableType);
         }

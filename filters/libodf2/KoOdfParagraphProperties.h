@@ -30,7 +30,7 @@ public:
     KoOdfParagraphProperties();
     ~KoOdfParagraphProperties() override;
 
-    KoOdfStyleDropCap &dropCap();
+    const KoOdfStyleDropCap *dropCap() const;
     QList<KoOdfStyleTabStop> &tabStops();
 
     // Inherited from KoOdfStyleProperties

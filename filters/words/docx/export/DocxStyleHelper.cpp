@@ -24,6 +24,22 @@
 
 const qreal DefaultFontSize = 12.0;
 
+static QString wordHighlight(const QString &color)
+{
+    static const QHash<QString, QString> palette{
+        {QStringLiteral("#000000"), QStringLiteral("black")}, {QStringLiteral("#0000ff"), QStringLiteral("blue")},
+        {QStringLiteral("#00ffff"), QStringLiteral("cyan")}, {QStringLiteral("#000080"), QStringLiteral("darkBlue")},
+        {QStringLiteral("#008080"), QStringLiteral("darkCyan")}, {QStringLiteral("#808080"), QStringLiteral("darkGray")},
+        {QStringLiteral("#008000"), QStringLiteral("darkGreen")}, {QStringLiteral("#800080"), QStringLiteral("darkMagenta")},
+        {QStringLiteral("#800000"), QStringLiteral("darkRed")}, {QStringLiteral("#808000"), QStringLiteral("darkYellow")},
+        {QStringLiteral("#00ff00"), QStringLiteral("green")}, {QStringLiteral("#c0c0c0"), QStringLiteral("lightGray")},
+        {QStringLiteral("#ff00ff"), QStringLiteral("magenta")}, {QStringLiteral("#ff0000"), QStringLiteral("red")},
+        {QStringLiteral("#ffff00"), QStringLiteral("yellow")}, {QStringLiteral("#ffffff"), QStringLiteral("white")},
+        {QStringLiteral("none"), QStringLiteral("none")},
+    };
+    return palette.value(color.toLower());
+}
+
 // ----------------------------------------------------------------
 //                     class DocxStyleHelper
 
@@ -264,6 +280,13 @@ void DocxStyleHelper::handleTextStyles(KoOdfStyleProperties *properties, KoXmlWr
         }
     }
 
+    // Word uses separate run properties for highlights and character shading.
+    const QString highlight = wordHighlight(properties->attribute("calligra:text-highlight"));
+    if (!highlight.isEmpty()) {
+        writer->startElement("w:highlight");
+        writer->addAttribute("w:val", highlight);
+        writer->endElement();
+    }
     const QString underlineStyle = properties->attribute("style:text-underline-style");
     if (!underlineStyle.isEmpty()) {
         QString wordStyle = wordUnderline(underlineStyle);
@@ -279,8 +302,8 @@ void DocxStyleHelper::handleTextStyles(KoOdfStyleProperties *properties, KoXmlWr
         }
     }
 
-    // Character background is a shading pattern in DOCX.
-    const QString backgroundColor = properties->attribute("fo:background-color");
+    const QString backgroundColor = highlight.isEmpty() || highlight == QLatin1String("none")
+        ? properties->attribute("fo:background-color") : properties->attribute("calligra:text-highlight-shading");
     if (!backgroundColor.isEmpty()) {
         QString fill = backgroundColor;
         if (fill == QLatin1String("transparent")) {
@@ -330,6 +353,16 @@ void DocxStyleHelper::handleTextStyles(KoOdfStyleProperties *properties, KoXmlWr
         writer->endElement();
     }
 
+}
+
+QString DocxStyleHelper::paragraphStyleId(KoOdfStyle *style)
+{
+    if (!style) {
+        return {};
+    }
+    const auto *properties = style->properties("style:paragraph-properties");
+    const QString original = properties ? properties->attribute("calligra:docx-style-id") : QString();
+    return original.isEmpty() ? style->name() : original;
 }
 
 void DocxStyleHelper::handleParagraphStyles(KoOdfStyleProperties *properties, KoXmlWriter *writer, const ParagraphExtras &extras)

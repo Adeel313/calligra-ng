@@ -421,6 +421,7 @@ KoFilter::ConversionStatus DocxXmlStylesReader::read_style()
 
     QString styleName;
     READ_ATTR_INTO(styleId, styleName)
+    const QString docxStyleId = styleName;
 
     debugDocx << "Reading style of family:" << odfType << "[" << styleName << "]";
 
@@ -586,6 +587,9 @@ KoFilter::ConversionStatus DocxXmlStylesReader::read_style()
         }
     } else if (type == "paragraph") {
         m_currentParagraphStyle.addAttribute("style:class", "text");
+        if (!docxStyleId.isEmpty()) {
+            m_currentParagraphStyle.addProperty("calligra:docx-style-id", docxStyleId, KoGenStyle::ParagraphType);
+        }
         KoGenStyle::copyPropertiesFromStyle(m_currentTextStyle, m_currentParagraphStyle, KoGenStyle::TextType);
 
         // Word inherits these pagination properties through basedOn, but

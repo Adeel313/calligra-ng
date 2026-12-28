@@ -87,6 +87,7 @@ public:
 
         bool wrapRead;
         QString currentShapeId; //!< set in read_shape()
+        QString watermarkName;
         QString imagedataPath; //!< set in read_shape()
         QString shapeAltText; //!< set in read_shape()
         QString shapeTitle; //!< set in read_shape()

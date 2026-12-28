@@ -6,6 +6,7 @@
 #include "DeleteTableRowCommand.h"
 
 #include "KoTableColumnAndRowStyleManager.h"
+#include "KoParagraphStyle.h"
 #include <KoTextEditor.h>
 
 #include <QTextTable>
@@ -56,6 +57,14 @@ void DeleteTableRowCommand::redo()
         }
         carsManager.removeRows(m_selectionRow, m_selectionRowSpan);
 
+        const bool keepsTable = m_selectionRowSpan < m_table->rows();
+        const auto previousFormat = m_table->firstCursorPosition().block().previous().blockFormat();
+        auto *cursor = m_textEditor->cursor();
+        cursor->beginEditBlock();
         m_table->removeRows(m_selectionRow, m_selectionRowSpan);
+        if (keepsTable && previousFormat.hasProperty(KoParagraphStyle::HiddenByTable)) {
+            QTextCursor(m_table->firstCursorPosition().block().previous()).setBlockFormat(previousFormat);
+        }
+        cursor->endEditBlock();
     }
 }

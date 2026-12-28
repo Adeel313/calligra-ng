@@ -96,7 +96,10 @@ public:
         FontYStretch = 577297551, // Internal: Ratio between Linux font pt size and Windows font height
         FontYStretchWithoutLeading, // Internal: Font height without external leading
         FontYStretchIsFallback, // Internal: The requested family was substituted, so keep the generic leading
-        TextPosition ///< qreal percentage from ODF style:text-position
+        TextPosition, ///< qreal percentage from ODF style:text-position
+        ImportedDeletionMarker, ///< Zero-width ODF deletion anchor with a stored fragment
+        TextHighlight,
+        TextHighlightShading ///< Character shading behind a highlight
     };
 
     /// List of possible combine mode
@@ -263,6 +266,7 @@ public:
 
     /// See similar named method on QTextCharFormat
     void setBackground(const QBrush &brush);
+    void setTextHighlight(const QString &color);
     /// See similar named method on QTextCharFormat
     QBrush background() const;
     /// See similar named method on QTextCharFormat

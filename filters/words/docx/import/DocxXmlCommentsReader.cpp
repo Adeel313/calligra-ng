@@ -196,10 +196,15 @@ KoFilter::ConversionStatus DocxXmlCommentReader::read_comment()
         body->endElement(); // dc:date
     }
 
+    QString lastParagraphId;
     while (!atEnd()) {
         readNext();
         BREAK_IF_END_OF(CURRENT_EL)
         if (isStartElement()) {
+            if (name() == QLatin1String("p") && namespaceUri() == QLatin1String(MSOOXML::Schemas::wordprocessingml)) {
+                lastParagraphId = attributes().value(QStringLiteral("http://schemas.microsoft.com/office/word/2010/wordml"),
+                    QStringLiteral("paraId")).toString();
+            }
             TRY_READ_IF(p)
             ELSE_TRY_READ_IF_NS(m, oMath)
             ELSE_TRY_READ_IF(sdt)
@@ -214,6 +219,9 @@ KoFilter::ConversionStatus DocxXmlCommentReader::read_comment()
 
     if (!id.isEmpty()) {
         m_context->m_comments[id] = content;
+        if (!lastParagraphId.isEmpty() && m_context->m_resolvedCommentParagraphs.contains(lastParagraphId)) {
+            m_context->m_resolvedComments.insert(id);
+        }
     }
 
     READ_EPILOGUE

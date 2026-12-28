@@ -743,7 +743,8 @@ void KoTextEditor::removeAnchors(const QList<KoShapeAnchor *> &anchors, KUndo2Co
 void KoTextEditor::removeAnnotations(const QList<KoAnnotation *> &annotations, KUndo2Command *parent)
 {
     Q_ASSERT(parent);
-    addCommand(std::make_unique<DeleteAnnotationsCommand>(annotations, d->document, parent));
+    // The shape deletion command owns this child and runs it as part of redo.
+    new DeleteAnnotationsCommand(annotations, d->document, parent);
 }
 
 void KoTextEditor::insertFrameBreak()

@@ -73,6 +73,29 @@ ChangeListCommand::ChangeListCommand(const QTextCursor &cursor,
         listStyle.setLevelProperties(llp);
     }
 
+    // Seed the second level of the standard single-level presets. This
+    // preserves its label when an item is later promoted or demoted.
+    if (listStyle.hasLevelProperties(1) && !listStyle.hasLevelProperties(2)) {
+        auto secondLevel = listStyle.levelProperties(1);
+        const bool roundBullet = secondLevel.labelType() == KoListStyle::BulletCharLabelType
+            && (secondLevel.bulletCharacter() == QChar(0x2022) || secondLevel.bulletCharacter() == QChar(0x25cf));
+        const bool decimalNumbering = KoListStyle::isNumberingStyle(secondLevel.labelType())
+            && secondLevel.numberFormat() == KoOdfNumberDefinition::Numeric
+            && secondLevel.listItemPrefix().isEmpty() && secondLevel.listItemSuffix() == QLatin1String(".");
+        if (roundBullet || decimalNumbering) {
+            secondLevel.setLevel(2);
+            secondLevel.setMargin(MARGIN_DEFAULT * 3);
+            secondLevel.setTabStopPosition(MARGIN_DEFAULT * 3);
+            secondLevel.setDisplayLevel(1);
+            if (roundBullet) {
+                secondLevel.setBulletCharacter(QChar(0x25cb));
+            } else {
+                secondLevel.setNumberFormat(KoOdfNumberDefinition::AlphabeticLowerCase);
+            }
+            listStyle.setLevelProperties(secondLevel);
+        }
+    }
+
     initList(&listStyle);
 
     setText(kundo2_i18n("Change List"));

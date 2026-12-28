@@ -43,6 +43,7 @@ public:
     };
     Visibility visibility();
     void setVisibility(Visibility visibility);
+    void setRevision(const QString &type, const QString &author, const QString &date);
 
 private:
     void saveOdf(KoXmlWriter &writer, KoGenStyles &styles);
@@ -54,6 +55,9 @@ private:
     KoCellStyle::Ptr m_defaultCellStyle;
     KoRowStyle::Ptr m_style;
     Visibility m_visibility;
+    QString m_revisionType;
+    QString m_revisionAuthor;
+    QString m_revisionDate;
 };
 
 #endif

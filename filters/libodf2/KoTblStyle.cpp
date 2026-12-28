@@ -82,6 +82,16 @@ QPointF KoTblStyle::tableOffset() const
     return m_tableOffset;
 }
 
+void KoTblStyle::setAutoFitMode(const QString &mode)
+{
+    m_autoFitMode = mode;
+}
+
+void KoTblStyle::setTableBorders(const QString &borders)
+{
+    m_tableBorders = borders;
+}
+
 void KoTblStyle::setTablePageAnchored(bool anchored)
 {
     m_tablePageAnchored = anchored;
@@ -310,6 +320,13 @@ void KoTblStyle::prepareStyle(KoGenStyle &style) const
     style.addPropertyPt("fo:margin-right", m_rightMargin);
     style.addPropertyPt("fo:margin-bottom", m_bottomMargin);
     style.addPropertyPt("fo:margin-left", m_leftMargin);
+
+    if (!m_autoFitMode.isEmpty()) {
+        style.addProperty("calligra:table-autofit", m_autoFitMode);
+    }
+    if (!m_tableBorders.isEmpty()) {
+        style.addProperty("calligra:table-borders", m_tableBorders);
+    }
 
     // style:width may not be 0, use style:rel-width if width is 0
     if (m_widthUnit == PercentageUnit || m_width <= 0) {

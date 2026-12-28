@@ -34,6 +34,7 @@ public:
     void setGenChanges(KoGenChanges &changes);
 
     KoGenChanges &genChanges() const;
+    bool hasGenChanges() const;
 
     void addRdfIdMapping(const QString &oldid, const QString &newid);
     QMap<QString, QString> getRdfIdMapping() const;

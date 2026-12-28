@@ -61,6 +61,9 @@
 #include <KoXmlReader.h>
 
 #include "styles/KoCharacterStyle.h"
+#include "changetracker/KoChangeTracker.h"
+#include "changetracker/KoChangeTrackerElement.h"
+#include <QTextDocumentFragment>
 #include "styles/KoListLevelProperties.h"
 #include "styles/KoListStyle.h"
 #include "styles/KoParagraphStyle.h"
@@ -123,6 +126,8 @@ public:
 
     KoShape *shape;
 
+    QList<int> activeRevisions;
+    QHash<int, KoXmlElement> deletionParagraphs;
     int loadSpanLevel;
     int loadSpanInitialPos;
 
@@ -333,6 +338,27 @@ void KoTextLoader::loadBody(const KoXmlElement &bodyElem, QTextCursor &cursor, L
 #ifdef KOOPENDOCUMENTLOADER_DEBUG
     debugText << "text-style:" << KoTextDebug::textAttributes(cursor.blockCharFormat());
 #endif
+    if (rootCallChecker == 1 && mode != PasteMode) {
+        d->activeRevisions.clear();
+        d->deletionParagraphs.clear();
+        if (auto *tracker = KoTextDocument(document).changeTracker()) {
+            const auto revisions = bodyElem.namedItemNS(KoXmlNS::text, "tracked-changes").toElement();
+            if (!revisions.isNull()) {
+                tracker->setRecordChanges(revisions.attributeNS(KoXmlNS::text, "track-changes") == QLatin1String("true"));
+                tracker->loadOdfChanges(revisions);
+                KoXmlElement region;
+                forEachElement(region, revisions) {
+                    const int id = tracker->getLoadedChangeId(region.attributeNS(KoXmlNS::text, "id"));
+                    const auto deletion = region.namedItemNS(KoXmlNS::text, "deletion").toElement();
+                    const auto paragraph = deletion.namedItemNS(KoXmlNS::text, "p").toElement();
+                    if (id && !paragraph.isNull()) {
+                        d->deletionParagraphs.insert(id, paragraph);
+                    }
+                }
+            }
+        }
+    }
+
     bool usedParagraph = false; // set to true if we found a tag that used the paragraph, indicating that the next round needs to start a new one.
 
     if (bodyElem.namespaceURI() == KoXmlNS::table && bodyElem.localName() == "table") {
@@ -346,6 +372,9 @@ void KoTextLoader::loadBody(const KoXmlElement &bodyElem, QTextCursor &cursor, L
                 const QString localName = tag.localName();
 
                 if (tag.namespaceURI() == KoXmlNS::text) {
+                    if (localName == QLatin1String("tracked-changes")) {
+                        continue;
+                    }
                     if ((usedParagraph) && (tag.localName() != "table"))
                         cursor.insertBlock(d->defaultBlockFormat, d->defaultCharFormat);
                     usedParagraph = true;
@@ -895,7 +924,83 @@ void KoTextLoader::loadSpan(const KoXmlElement &element, QTextCursor &cursor, bo
             d->endCharStyle = nullptr;
         }
 
-        if (node.isText()) {
+        if (isTextNS && (localName == "change-start" || localName == "change-end" || localName == "change")) {
+            auto *tracker = KoTextDocument(cursor.document()).changeTracker();
+            if (!tracker) {
+                continue;
+            }
+            const int id = tracker->getLoadedChangeId(ts.attributeNS(KoXmlNS::text, "change-id"));
+            auto *revision = tracker->elementById(id);
+            if (!revision) {
+                continue;
+            }
+            if (localName == "change-start" && revision->getChangeType() == KoGenChange::InsertChange) {
+                if (!d->activeRevisions.isEmpty()) {
+                    tracker->setParent(id, d->activeRevisions.last());
+                }
+                d->activeRevisions.append(id);
+            } else if (localName == "change-end") {
+                d->activeRevisions.removeAll(id);
+            } else if (localName == "change" && revision->getChangeType() == KoGenChange::DeleteChange) {
+                if (!d->activeRevisions.isEmpty()) {
+                    tracker->setParent(id, d->activeRevisions.last());
+                }
+                const auto deleted = d->deletionParagraphs.value(id);
+                const auto isInlineText = [](const KoXmlElement &container, const auto &check) -> bool {
+                    for (auto node = container.firstChild(); !node.isNull(); node = node.nextSibling()) {
+                        const auto element = node.toElement();
+                        if (element.isNull()) {
+                            continue;
+                        }
+                        const auto tag = element.localName();
+                        if (element.namespaceURI() != KoXmlNS::text
+                            || (tag != QLatin1String("span") && tag != QLatin1String("s")
+                                && tag != QLatin1String("tab") && tag != QLatin1String("line-break"))
+                            || !check(element, check)) {
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+                bool moreContent = false;
+                for (auto other = deleted.nextSibling(); !other.isNull(); other = other.nextSibling()) {
+                    moreContent = moreContent || other.isElement();
+                }
+                if (!deleted.isNull() && !moreContent && isInlineText(deleted, isInlineText) && !revision->hasDeleteData()) {
+                    QTextDocument contents;
+                    QTextCursor deletedCursor(&contents);
+                    QTextCharFormat base = cursor.charFormat();
+                    base.clearProperty(KoCharacterStyle::ChangeTrackerId);
+                    deletedCursor.setCharFormat(base);
+                    bool strip = false;
+                    // Load the deleted run with the same character-style resolver as the body.
+                    const auto outerRevisions = d->activeRevisions;
+                    d->activeRevisions.clear();
+                    loadSpan(deleted, deletedCursor, &strip);
+                    d->activeRevisions = outerRevisions;
+                    deletedCursor.select(QTextCursor::Document);
+                    revision->setDeleteData(QTextDocumentFragment(deletedCursor));
+                }
+                QTextCharFormat marker = cursor.charFormat();
+                marker.setProperty(KoCharacterStyle::ChangeTrackerId, id);
+                marker.setProperty(KoCharacterStyle::ImportedDeletionMarker, true);
+                const auto format = cursor.charFormat();
+                cursor.insertText(QString(QChar(0x2060)), marker);
+                cursor.setCharFormat(format);
+            }
+            QTextCharFormat format = cursor.charFormat();
+            if (d->activeRevisions.isEmpty()) {
+                format.clearProperty(KoCharacterStyle::ChangeTrackerId);
+            } else {
+                format.setProperty(KoCharacterStyle::ChangeTrackerId, d->activeRevisions.last());
+            }
+            cursor.setCharFormat(format);
+        } else if (node.isText()) {
+            if (!d->activeRevisions.isEmpty()) {
+                QTextCharFormat format = cursor.charFormat();
+                format.setProperty(KoCharacterStyle::ChangeTrackerId, d->activeRevisions.last());
+                cursor.setCharFormat(format);
+            }
             bool isLastNode = node.nextSibling().isNull();
             loadText(node.toText().data(), cursor, stripLeadingSpace, isLastNode);
         } else if (isTextNS && localName == "span") { // text:span
@@ -1342,6 +1447,17 @@ void KoTextLoader::loadTableRow(const KoXmlElement &tblTag, QTextTable *tbl, QVe
                 }
             }
         }
+    }
+    const QString revision = tblTag.attributeNS(KoXmlNS::calligra, "row-revision");
+    if (revision == QLatin1String("ins") || revision == QLatin1String("del")) {
+        auto anchor = tbl->cellAt(rows - 1, 0);
+        auto format = anchor.format();
+        format.setProperty(KoTableCellStyle::ImportedRowRevision, QVariantMap{
+            {QStringLiteral("type"), revision},
+            {QStringLiteral("author"), tblTag.attributeNS(KoXmlNS::calligra, "revision-author")},
+            {QStringLiteral("date"), tblTag.attributeNS(KoXmlNS::calligra, "revision-date")},
+        });
+        anchor.setFormat(format);
     }
 }
 

@@ -44,6 +44,11 @@ void KoTextSharedSavingData::setGenChanges(KoGenChanges &changes)
     d->changes = &changes;
 }
 
+bool KoTextSharedSavingData::hasGenChanges() const
+{
+    return d->changes != nullptr;
+}
+
 KoGenChanges &KoTextSharedSavingData::genChanges() const
 {
     return *(d->changes);

@@ -56,6 +56,7 @@ public:
 
     /// @return the name of this annotation
     QString name() const;
+    bool isResolved() const;
 
     bool loadOdf(const KoXmlElement &element, KoShapeLoadingContext &context) override;
 

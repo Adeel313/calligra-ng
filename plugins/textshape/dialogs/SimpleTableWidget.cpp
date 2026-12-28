@@ -267,7 +267,8 @@ QList<QWidget *> SimpleTableWidget::configureRibbon()
                                            widget.addColumnRight, widget.deleteRow, widget.deleteColumn});
         auto *merge = tableGroup(i18n("Merge"), false);
         merge->setProperty("ribbonGroupOrder", 30);
-        KoRibbonLayout::arrange(merge, {widget.mergeCells}, {widget.splitCells});
+        auto *splitTable = tableIconButton(merge, m_tool->action(QStringLiteral("split_table_at_row")), QStringLiteral("splitTable"));
+        KoRibbonLayout::arrange(merge, {widget.mergeCells}, {widget.splitCells, splitTable});
         auto *alignment = tableGroup(i18n("Alignment"), false);
         alignment->setProperty("ribbonGroupOrder", 40);
         QList<QToolButton *> alignButtons;
@@ -279,6 +280,14 @@ QList<QWidget *> SimpleTableWidget::configureRibbon()
         properties->setProperty("ribbonItalicTitle", false);
         properties->setProperty("ribbonGroupOrder", 50);
 
+        auto *size = tableGroup(i18n("AutoFit"), false);
+        size->setProperty("ribbonGroupOrder", 60);
+        auto *contents = tableIconButton(size, m_tool->action(QStringLiteral("table_autofit_contents")), QStringLiteral("autoFitContents"));
+        auto *window = tableIconButton(size, m_tool->action(QStringLiteral("table_autofit_window")), QStringLiteral("autoFitWindow"));
+        auto *sort = tableIconButton(size, m_tool->action(QStringLiteral("sort_table_rows")), QStringLiteral("sortTableRows"));
+        auto *clearStyle = tableIconButton(size, m_tool->action(QStringLiteral("clear_table_style")), QStringLiteral("clearTableStyle"));
+        KoRibbonLayout::arrange(size, {}, {contents, window, sort, clearStyle});
+
         auto *styles = createTableStylesGroup();
         styles->setWindowTitle(i18n("Table Styles"));
         styles->setProperty("ribbonTargetPage", QStringLiteral("tableDesignRibbonPage"));
@@ -288,7 +297,7 @@ QList<QWidget *> SimpleTableWidget::configureRibbon()
         borders->setProperty("ribbonTargetPage", QStringLiteral("tableDesignRibbonPage"));
         borders->setProperty("ribbonItalicTitle", false);
         borders->setProperty("ribbonGroupOrder", 20);
-        return {rows, merge, alignment, properties, styles, borders};
+        return {rows, merge, alignment, properties, size, styles, borders};
     }
 
     // Layout: caption, the row/column commands and the cell selection and

@@ -206,6 +206,12 @@ KoFilter::ConversionStatus DocxXmlSettingsReader::read_settings()
             ELSE_TRY_READ_IF(displayBackgroundShape)
             ELSE_TRY_READ_IF(clrSchemeMapping)
             ELSE_TRY_READ_IF(evenAndOddHeaders)
+            else if (name() == QLatin1StringView("trackRevisions")) {
+                const auto value = attributes().value(QLatin1StringView("w:val"));
+                m_context->documentSettings[QStringLiteral("trackRevisions")] = value != QLatin1StringView("false")
+                    && value != QLatin1StringView("0") && value != QLatin1StringView("off");
+                skipCurrentElement();
+            }
             SKIP_UNKNOWN
         }
     }

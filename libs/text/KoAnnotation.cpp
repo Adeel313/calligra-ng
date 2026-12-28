@@ -37,6 +37,7 @@ public:
 
     // Name of this annotation. It is used to tie together the annotation and annotation-end tags
     QString name;
+    bool resolved = false;
 
     KoShape *shape;
 };
@@ -68,6 +69,11 @@ QString KoAnnotation::name() const
     return d->name;
 }
 
+bool KoAnnotation::isResolved() const
+{
+    return d->resolved;
+}
+
 void KoAnnotation::setAnnotationShape(KoShape *shape)
 {
     d->shape = shape;
@@ -88,6 +94,7 @@ bool KoAnnotation::loadOdf(const KoXmlElement &element, KoShapeLoadingContext &c
 
     // debugText << "****** Start Load odf ******";
     QString annotationName = element.attribute("name");
+    d->resolved = element.attributeNS(KoXmlNS::officeooo, "resolved") == QLatin1String("true");
 
     if (manager()) {
         // For cut and paste, make sure that the name is unique.
@@ -123,6 +130,9 @@ void KoAnnotation::saveOdf(KoShapeSavingContext &context, int position, TagType 
         if (tagType == StartTag) {
             writer->startElement("office:annotation", false);
             writer->addAttribute("text:name", d->name.toUtf8());
+            if (d->resolved) {
+                writer->addAttribute("officeooo:resolved", "true");
+            }
             if (inlineRdf()) {
                 inlineRdf()->saveOdf(context, writer);
             }
@@ -135,6 +145,10 @@ void KoAnnotation::saveOdf(KoShapeSavingContext &context, int position, TagType 
     } else if ((tagType == StartTag) && (position == rangeStart())) {
         writer->startElement("office:annotation", false);
         writer->addAttribute("text:name", d->name.toUtf8());
+        writer->addAttribute("officeooo:has-range", "true");
+        if (d->resolved) {
+            writer->addAttribute("officeooo:resolved", "true");
+        }
         if (inlineRdf()) {
             inlineRdf()->saveOdf(context, writer);
         }

@@ -975,7 +975,9 @@ bool KoTextLayoutArea::layoutBlock(FrameIterator *cursor)
 
     option.setUseDesignMetrics(true);
 
-    if (pStyle.alignment() == Qt::AlignJustify) {
+    // Replacing format ranges invalidates the lines that restartLayout needs
+    // when a justified paragraph continues in the next area.
+    if (pStyle.alignment() == Qt::AlignJustify && cursor->lineTextStart == -1) {
         // Word permits roughly a quarter of a space to be absorbed when a
         // justified line has to accept one more word. Qt only expands spaces,
         // so pre-shrink them by that amount; the right margin still expands

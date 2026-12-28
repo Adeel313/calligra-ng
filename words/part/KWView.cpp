@@ -9,6 +9,10 @@
 // words includes
 #define SHOW_ANNOTATIONS 1
 #include "KWView.h"
+#include "KWRevisionEdits.h"
+
+#include <algorithm>
+#include <functional>
 
 #include "../../calligra-version.h"
 #include "KWCanvas.h"
@@ -47,6 +51,12 @@
 #include <KoCanvasController.h>
 #include <KoCanvasControllerWidget.h>
 #include <KoCanvasResourceManager.h>
+#include <KoChangeTracker.h>
+#include <KoChangeTrackerElement.h>
+#include <KoCharacterStyle.h>
+#include <KoTableCellStyle.h>
+#include <KoTableStyle.h>
+#include <kundo2stack.h>
 #include <KoCopyController.h>
 #include <KoCutController.h>
 #include <KoDocumentInfo.h>
@@ -98,6 +108,7 @@
 #include <KActionCollection>
 #include <KActionMenu>
 #include <KLocalizedString>
+#include <KMessageBox>
 #include <KToolBar>
 #include <ktoggleaction.h>
 #include <kxmlguifactory.h>
@@ -121,6 +132,8 @@
 #include <QTimer>
 
 #include <QTextDocument>
+#include <QTextDocumentFragment>
+#include <QTextTable>
 
 #include <limits>
 
@@ -472,8 +485,25 @@ void KWView::buildAssociatedWidget()
         statusBar()->insertWidget(0, wordCount);
 }
 
+bool KWView::resolveAllTextRevisions(bool accept)
+{
+    return WordsRevisionEdits::resolveAllTextRevisions(m_document, accept);
+}
+
 void KWView::setupActions()
 {
+    const auto addRevisionAction = [this](const char *id, const QString &caption, bool accept) {
+        auto *action = new QAction(caption, this);
+        actionCollection()->addAction(QLatin1String(id), action);
+        connect(action, &QAction::triggered, this, [this, accept] {
+            if (!resolveAllTextRevisions(accept)) {
+                KMessageBox::information(this, i18n("This document contains revisions that Words cannot resolve in bulk, or is read-only."));
+            }
+        });
+    };
+    addRevisionAction("accept_all_revisions", i18n("Accept All Revisions and Stop Tracking"), true);
+    addRevisionAction("reject_all_revisions", i18n("Reject All Revisions and Stop Tracking"), false);
+
     m_actionFormatFrameSet = new QAction(i18n("Shape Properties..."), this);
     actionCollection()->addAction("format_frameset", m_actionFormatFrameSet);
     m_actionFormatFrameSet->setToolTip(i18n("Change how the shape behave"));

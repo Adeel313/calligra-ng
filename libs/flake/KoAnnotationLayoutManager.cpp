@@ -35,7 +35,8 @@ class Q_DECL_HIDDEN KoAnnotationLayoutManager::Private
 {
 public:
     Private()
-        : shapeManager(nullptr)
+        : x(0)
+        , shapeManager(nullptr)
         , canvas(nullptr)
     {
     }
@@ -161,8 +162,9 @@ void KoAnnotationLayoutManager::removeAnnotationShape(KoShape *annotationShape)
     if (d->annotationShapePositions.isEmpty()) {
         Q_EMIT hasAnnotationsChanged(false);
     }
-    // Should update canvas.
-    d->canvas->canvasWidget()->update();
+    if (d->canvas && d->canvas->canvasWidget()) {
+        d->canvas->canvasWidget()->update();
+    }
 }
 
 void KoAnnotationLayoutManager::updateLayout(KoShape *shape)

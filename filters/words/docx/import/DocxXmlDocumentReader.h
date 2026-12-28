@@ -124,7 +124,7 @@ protected:
     KoFilter::ConversionStatus read_webHidden();
     KoFilter::ConversionStatus read_bookmarkStart();
     KoFilter::ConversionStatus read_bookmarkEnd();
-    // KoFilter::ConversionStatus read_commentRangeEnd();
+    KoFilter::ConversionStatus read_commentRangeEnd();
     KoFilter::ConversionStatus read_commentRangeStart();
     KoFilter::ConversionStatus read_endnoteReference();
     KoFilter::ConversionStatus read_footnoteReference();
@@ -140,6 +140,8 @@ protected:
     KoFilter::ConversionStatus read_del();
     KoFilter::ConversionStatus read_ins();
     KoFilter::ConversionStatus read_delText();
+    KoFilter::ConversionStatus read_moveFrom() { return read_del(); }
+    KoFilter::ConversionStatus read_moveTo() { return read_ins(); }
     KoFilter::ConversionStatus read_drawing(bool *pictureChoice = nullptr);
     bool *m_pictureChoice = nullptr;
     KoFilter::ConversionStatus read_wsp();
@@ -176,6 +178,8 @@ protected:
     bool m_tablePositionIsPageAnchored = false;
     bool m_tableWrapsText = false;
     qreal m_tablePreferredPercent = 0;
+    QString m_tableAutoFitLayout;
+    bool m_tableAutoWidth = false;
     QByteArray m_pendingFloatingTables;
     //! Automatic styles of page-anchored tables (style name, raw tblpY) whose
     //! y offsets are filled in once the section's page margins have been read.
@@ -455,6 +459,7 @@ private:
     QBuffer *m_dropCapBuffer;
     KoXmlWriter *m_dropCapWriter;
     QString m_dropCapLines;
+    bool m_dropCapInMargin = false;
     qreal m_dropCapDistance;
 
     QMap<QString, QString> m_bookmarks; //!< Bookmarks
@@ -580,6 +585,8 @@ public:
 
     QMap<QString, QString> m_endnotes;
     QMap<QString, QString> m_comments;
+    QSet<QString> m_resolvedCommentParagraphs;
+    QSet<QString> m_resolvedComments;
     QMap<QString, MSOOXML::DrawingTableStyle *> m_tableStyles;
     QMap<QString, QList<MSOOXML::Utils::ParagraphBulletProperties>> m_bulletStyles;
 

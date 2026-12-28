@@ -10,6 +10,7 @@
 
 class KoXmlWriter;
 class KoOdfStyleProperties;
+class KoOdfStyle;
 class KoOdfStyleManager;
 
 #include <QByteArray>
@@ -27,6 +28,7 @@ struct ParagraphExtras {
     QByteArray tabStops; //!< Serialized <w:tabs> element, empty if unused
 };
 
+QString paragraphStyleId(KoOdfStyle *style);
 void handleTextStyles(KoOdfStyleProperties *properties, KoXmlWriter *writer);
 void handleParagraphStyles(KoOdfStyleProperties *properties, KoXmlWriter *writer, const ParagraphExtras &extras = ParagraphExtras());
 void inheritTextStyles(KoOdfStyleProperties *destinationProperties, const QString &parent, KoOdfStyleManager *manager);

@@ -31,6 +31,9 @@ public:
     qreal headerDistance, footerDistance, footNoteDistance, endNoteDistance;
     qreal headerMinimumHeight, footerMinimumHeight;
     std::optional<qreal> docxBodyBottomMargin;
+    std::optional<qreal> docxHeaderOffset;
+    std::optional<qreal> docxFooterOffset;
+    std::optional<qreal> docxSingleColumnGap;
     Words::HeaderFooterType headers, footers;
     bool headerDynamicSpacing;
     bool footerDynamicSpacing;

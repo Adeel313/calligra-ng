@@ -64,8 +64,13 @@ public:
         UseLastRowStyles, ///< table:use-last-row-styles ODF 1.2 19.741
         TableOffsetX, ///< Horizontal offset of a freely positioned table, in points
         TableOffsetY, ///< Vertical offset of a freely positioned table, in points
-        TablePageAnchored ///< True when the table's y offset is from the page top
+        TablePageAnchored, ///< True when the table's y offset is from the page top
+        AutoFitMode, ///< AutoFitContents or AutoFitWindow
+        TableBorders, ///< Table-level edges in top, left, bottom, right, inside horizontal and inside vertical order
+        DocxTableStyleId ///< Named DOCX table style identifier
     };
+
+    enum AutoFit { NoAutoFit, AutoFitContents, AutoFitWindow };
 
     /// Constructor
     explicit KoTableStyle(QObject *parent = nullptr);

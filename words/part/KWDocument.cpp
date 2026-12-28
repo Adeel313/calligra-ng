@@ -121,11 +121,7 @@ KWDocument::KWDocument(KoPart *part)
 
 #endif
 
-    /* TODO reenable after release
-        QVariant variant;
-        variant.setValue(new KoChangeTracker(resourceManager()));
-        resourceManager()->setResource(KoText::ChangeTracker, variant);
-    */
+    resourceManager()->setResource(KoText::ChangeTracker, QVariant::fromValue(new KoChangeTracker(resourceManager())));
     m_shapeController = new KoShapeController(nullptr, this);
 
     if (inlineTextObjectManager()) {
@@ -221,7 +217,7 @@ void KWDocument::shapesRemoved(const QList<KoShape *> &shapes, KUndo2Command *co
                 KoTextEditor *editor = KoTextDocument(document).textEditor();
                 anchors[editor].append(anchor);
             }
-            break;
+            continue;
         }
         foreach (const QString &name, annotationManager->annotationNameList()) {
             KoAnnotation *annotation = annotationManager->annotation(name);

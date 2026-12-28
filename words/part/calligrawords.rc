@@ -1,5 +1,5 @@
 <!DOCTYPE gui SYSTEM "kpartgui.dtd">
-<gui name="Calligra Words" version="143" translationDomain="calligrawords">
+<gui name="Calligra Words" version="144" translationDomain="calligrawords">
 <MenuBar>
  <Menu name="file"><text>&amp;File</text>
   <Action name="extra_template"/>
@@ -78,6 +78,10 @@
  -->
 
  <Menu name="settings"><text>&amp;Settings</text>
+  <Menu name="ReviewChanges"><text>Tracked Changes</text>
+      <Action name="accept_all_revisions"/>
+      <Action name="reject_all_revisions"/>
+  </Menu>
   <Menu name="SpellCheck"><text>Spellcheck</text>
       <Action name="tool_auto_spellcheck"/>
       <Action name="tool_configure_spellcheck"/>

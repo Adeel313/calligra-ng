@@ -7,6 +7,9 @@
 
 #include "KoTextLayoutTableArea.h"
 
+#include <QFontMetricsF>
+#include <QTextFragment>
+
 #include "KoCharAreaInfo.h"
 #include "KoPointedAt.h"
 #include "KoTextLayoutCellHelper.h"
@@ -530,6 +533,56 @@ void KoTextLayoutTableArea::layoutColumns()
 
     for (int col : relativeWidthColumns) {
         d->columnWidths[col] = d->carsManager.columnStyle(col).relativeColumnWidth() / relativeWidthSum * availableWidth;
+    }
+
+    const int autoFit = tableFormat.intProperty(KoTableStyle::AutoFitMode);
+    const qreal usableWidth = qMax<qreal>(0, parentWidth - tableFormat.leftMargin() - tableFormat.rightMargin());
+    if (autoFit == KoTableStyle::AutoFitContents && usableWidth > 0) {
+        d->columnWidths.fill(12);
+        for (int row = 0; row < d->table->rows(); ++row) {
+            for (int col = 0; col < d->table->columns(); ++col) {
+                const QTextTableCell cell = d->table->cellAt(row, col);
+                if (cell.row() != row || cell.column() != col) {
+                    continue;
+                }
+                qreal preferred = 12;
+                for (auto block = cell.firstCursorPosition().block(); block.isValid() && block.position() <= cell.lastPosition(); block = block.next()) {
+                    qreal line = 0;
+                    for (auto it = block.begin(); !it.atEnd(); ++it) {
+                        const auto fragment = it.fragment();
+                        if (!fragment.isValid()) {
+                            continue;
+                        }
+                        const QFontMetricsF metrics(fragment.charFormat().font().resolve(block.document()->defaultFont()), documentLayout()->paintDevice());
+                        const auto lines = fragment.text().split(QChar::LineSeparator);
+                        for (qsizetype n = 0; n < lines.size(); ++n) {
+                            if (n) {
+                                preferred = qMax(preferred, line);
+                                line = 0;
+                            }
+                            line += metrics.horizontalAdvance(lines.at(n));
+                        }
+                    }
+                    preferred = qMax(preferred, line);
+                }
+                const auto format = cell.format().toTableCellFormat();
+                const qreal width = (preferred + qMax<qreal>(0, format.leftPadding()) + qMax<qreal>(0, format.rightPadding())) / cell.columnSpan();
+                for (int span = 0; span < cell.columnSpan(); ++span) {
+                    d->columnWidths[col + span] = qMax(d->columnWidths[col + span], width);
+                }
+            }
+        }
+    }
+    if (autoFit == KoTableStyle::AutoFitContents || autoFit == KoTableStyle::AutoFitWindow) {
+        qreal sum = 0;
+        for (const qreal width : std::as_const(d->columnWidths)) {
+            sum += width;
+        }
+        const qreal target = autoFit == KoTableStyle::AutoFitWindow ? usableWidth : qMin(usableWidth, sum);
+        for (auto &width : d->columnWidths) {
+            width = sum > 0 ? width * target / sum : target / d->table->columns();
+        }
+        d->tableWidth = target;
     }
 
     // Column positions.

@@ -116,6 +116,10 @@ void KoTextRangeManager::insert(KoTextRange *textRange)
     d->addDocument(doc);
 
     if (!textRange->isFinalized()) {
+        // Annotation end markers must find their start before positions are finalized.
+        if (auto *annotation = qobject_cast<KoAnnotation *>(textRange)) {
+            m_annotationManager.insert(annotation->name(), annotation);
+        }
         d->unfinalizedRanges[doc].append(textRange);
         return;
     }
@@ -152,6 +156,15 @@ void KoTextRangeManager::insert(KoTextRange *textRange)
 void KoTextRangeManager::remove(KoTextRange *textRange)
 {
     if (!textRange) {
+        return;
+    }
+    if (!textRange->isFinalized()) {
+        d->unfinalizedRanges[textRange->document()].removeOne(textRange);
+        if (auto *annotation = qobject_cast<KoAnnotation *>(textRange)) {
+            if (m_annotationManager.annotation(annotation->name()) == annotation) {
+                m_annotationManager.remove(annotation->name());
+            }
+        }
         return;
     }
 

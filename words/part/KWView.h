@@ -112,6 +112,7 @@ public:
     void popupContextMenu(const QPoint &globalPosition, const QList<QAction *> &actions);
 
     const KWPage currentPage() const;
+    bool resolveAllTextRevisions(bool accept);
     void setCurrentPage(const KWPage &page);
 
     /// The text frame set that currently owns the text cursor, if any.

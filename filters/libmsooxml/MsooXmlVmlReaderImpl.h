@@ -96,6 +96,9 @@ void MSOOXML_CURRENT_CLASS::createFrameStart(FrameStartElement startType)
         body->startElement("draw:frame");
     }
 
+    if (!m_currentVMLProperties.watermarkName.isEmpty()) {
+        body->addAttribute("draw:name", m_currentVMLProperties.watermarkName);
+    }
     QString width(m_currentVMLProperties.vmlStyle.value("width")); // already in "...cm" format
     doPrependCheck(width);
     QString height(m_currentVMLProperties.vmlStyle.value("height")); // already in "...cm" format
@@ -554,6 +557,7 @@ void MSOOXML_CURRENT_CLASS::createFrameStart(FrameStartElement startType)
 
 void MSOOXML_CURRENT_CLASS::takeDefaultValues()
 {
+    m_currentVMLProperties.watermarkName.clear();
     m_currentVMLProperties.modifiers.clear();
     m_currentVMLProperties.viewBox.clear();
     m_currentVMLProperties.shapePath.clear();
@@ -2392,6 +2396,7 @@ KoFilter::ConversionStatus MSOOXML_CURRENT_CLASS::read_shape()
 
     TRY_READ_ATTR_WITHOUT_NS(id)
     m_currentVMLProperties.currentShapeId = id;
+    m_currentVMLProperties.watermarkName = id.startsWith(QLatin1String("PowerPlusWaterMarkObject")) ? id : QString();
 
     // For some shapes, it seems that this is the correct id.
     TRY_READ_ATTR_WITH_NS(o, spid)

@@ -8,6 +8,8 @@
 #ifndef ODFTEXTREADERDOCXBACKEND_H
 #define ODFTEXTREADERDOCXBACKEND_H
 
+#include <memory>
+
 // Calligra
 #include <QHash>
 #include <QStack>
@@ -39,6 +41,7 @@ public:
     // Paragraph level functions: spans, annotations, notes, text content itself, etc.
 
     void elementOfficeAnnotation(KoXmlStreamReader &reader, OdfReaderContext *context) override;
+    void elementOfficeAnnotationEnd(KoXmlStreamReader &reader, OdfReaderContext *context) override;
     void elementTableTable(KoXmlStreamReader &reader, OdfReaderContext *context) override;
     void elementTableTableHeaderRows(KoXmlStreamReader &reader, OdfReaderContext *context) override;
     void elementTableTableRow(KoXmlStreamReader &reader, OdfReaderContext *context) override;
@@ -72,6 +75,8 @@ public:
     void characterData(KoXmlStreamReader &reader, OdfReaderContext *context) override;
 
 private:
+    struct DropCapParagraph;
+    std::unique_ptr<DropCapParagraph> m_dropCapParagraph;
     void startRun(const KoXmlStreamAttributes &attributes, OdfReaderDocxContext *context);
     void endRun(OdfReaderDocxContext *context);
     KoXmlWriter *currentWriter(OdfReaderDocxContext *context) const;
@@ -86,9 +91,11 @@ private:
         QVector<int> columnWidths; //!< twips per column, 0 when unknown
         QVector<int> rowSpanRemaining; //!< rows still covered below, per column
         QVector<bool> rowSpanActive; //!< columns covered by a row span in this row
+        QString uniformTableBorder; //!< an inherited border shared by all six table edges
         int currentColumn = 0;
         int headerRowsRemaining = 0; //!< rows still inside table:table-header-rows
         bool gridWritten = false;
+        bool autoFitContents = false;
         qreal targetWidth = 0.0; //!< preferred table width in twips
         qreal widthScale = 1.0; //!< scale applied to absolute column widths
     };
@@ -107,6 +114,7 @@ private:
         int wordId = 0;
     };
     QHash<QString, Revision> m_revisions;
+    int m_nextRevisionId = 0;
     QStack<bool> m_openInsertions;
     int m_insideSpanLevel; // Number of nested <text:span> levels.
     QVector<QString> m_spanStyles; // Logical ODF spans; emitted runs stay flat.
@@ -122,7 +130,7 @@ private:
     bool m_bodyHasContent = false; //!< A body paragraph or table has been written.
     bool m_lastWasSectionBreak = false; //!< Last body output was a section break.
     int m_insideListItem; // Number of open <text:list-item>/<text:list-header> elements.
-    bool m_writeComment;
+    QHash<QString, int> m_commentRanges;
     bool m_insideComment;
     bool m_insideDcCreator;
     bool m_insideDcDate;

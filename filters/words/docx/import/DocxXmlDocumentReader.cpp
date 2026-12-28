@@ -382,6 +382,8 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_body()
             TRY_READ_IF(p)
             ELSE_TRY_READ_IF(del)
             ELSE_TRY_READ_IF(ins)
+            ELSE_TRY_READ_IF(moveFrom)
+            ELSE_TRY_READ_IF(moveTo)
             ELSE_TRY_READ_IF(sdt)
             ELSE_TRY_READ_IF(sectPr) // final section properties of the body
             ELSE_TRY_READ_IF(tbl)
@@ -417,9 +419,13 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_body()
         m_pendingParagraphBreak.clear();
     }
     body = documentBuffer.originalWriter();
-    if (!m_trackedChangesXml.isEmpty()) {
+    const bool recordRevisions = m_context->import->documentSettings().value(QStringLiteral("trackRevisions")).toBool();
+    if (!m_trackedChangesXml.isEmpty() || recordRevisions) {
         body->startElement("text:tracked-changes");
-        body->addCompleteElement(m_trackedChangesXml.constData());
+        body->addAttribute("text:track-changes", recordRevisions ? "true" : "false");
+        if (!m_trackedChangesXml.isEmpty()) {
+            body->addCompleteElement(m_trackedChangesXml.constData());
+        }
         body->endElement();
     }
     documentBuffer.releaseWriter();
@@ -926,6 +932,12 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_pgMar()
     const qreal bottomNum = pgMarToPoints(bottom, QString("w:bottom"));
     const qreal headerNum = pgMarToPoints(header, QString("w:header"));
     const qreal footerNum = pgMarToPoints(footer, QString("w:footer"));
+    if (!header.isEmpty()) {
+        m_currentPageStyle.addPropertyPt("calligra:docx-header-offset", headerNum);
+    }
+    if (!footer.isEmpty()) {
+        m_currentPageStyle.addPropertyPt("calligra:docx-footer-offset", footerNum);
+    }
     m_bodyTopMargin = topNum;
     m_bodyBottomMargin = bottomNum;
     if (!m_headerActive) {
@@ -1551,6 +1563,9 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_cols()
 
     const QString elementContents = QString::fromUtf8(columnBuffer.buffer(), columnBuffer.buffer().size());
     if (!num.isEmpty()) m_sectionColumnsXml = elementContents;
+    if (hasColumnGap && num.toInt() <= 1) {
+        m_currentPageStyle.addPropertyPt("calligra:docx-single-column-gap", columnGap);
+    }
 
     READ_EPILOGUE
 }
@@ -1920,11 +1935,29 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_commentRangeStart()
     READ_ATTR(id)
 
     body->startElement("office:annotation");
+    body->addAttribute("office:name", QStringLiteral("docx-comment-") + id);
+    if (m_context->m_resolvedComments.contains(id)) {
+        body->addAttribute("officeooo:resolved", "true");
+    }
 
     body->addCompleteElement(m_context->m_comments[id].toUtf8());
 
     body->endElement(); // office:annotation
 
+    readNext();
+    READ_EPILOGUE
+}
+
+#undef CURRENT_EL
+#define CURRENT_EL commentRangeEnd
+KoFilter::ConversionStatus DocxXmlDocumentReader::read_commentRangeEnd()
+{
+    READ_PROLOGUE
+    const QXmlStreamAttributes attrs(attributes());
+    READ_ATTR(id)
+    body->startElement("office:annotation-end");
+    body->addAttribute("office:name", QStringLiteral("docx-comment-") + id);
+    body->endElement();
     readNext();
     READ_EPILOGUE
 }
@@ -2296,6 +2329,8 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_hyperlink()
             ELSE_TRY_READ_IF(fldSimple)
             ELSE_TRY_READ_IF(del)
             ELSE_TRY_READ_IF(ins)
+            ELSE_TRY_READ_IF(moveFrom)
+            ELSE_TRY_READ_IF(moveTo)
             ELSE_TRY_READ_IF(smartTag)
             SKIP_UNKNOWN
             //! @todo add ELSE_WRONG_FORMAT
@@ -2358,7 +2393,7 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_hyperlink()
 //! @todo: read more attributes and child elements
 KoFilter::ConversionStatus DocxXmlDocumentReader::read_del()
 {
-    READ_PROLOGUE
+    const QString revisionElement = qualifiedName().toString();
 
     const QString changeId = QStringLiteral("ct%1").arg(++m_revisionId);
     const QString author = attributes().value(QStringLiteral("w:author")).toString();
@@ -2381,13 +2416,15 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_del()
 
     while (!atEnd()) {
         readNext();
-        BREAK_IF_END_OF(CURRENT_EL)
+        BREAK_IF_END_OF_QSTRING(revisionElement)
         if (isStartElement()) {
             TRY_READ_IF(r)
             ELSE_TRY_READ_IF(bookmarkStart)
             ELSE_TRY_READ_IF(bookmarkEnd)
             ELSE_TRY_READ_IF(del)
             ELSE_TRY_READ_IF(ins)
+            ELSE_TRY_READ_IF(moveFrom)
+            ELSE_TRY_READ_IF(moveTo)
             ELSE_TRY_READ_IF_NS(m, oMath)
             ELSE_TRY_READ_IF_NS(m, oMathPara)
             ELSE_TRY_READ_IF(sdt)
@@ -2410,7 +2447,7 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_del()
     region.endElement(); // deletion/insertion
     region.endElement(); // changed-region
     m_trackedChangesXml += regionXml;
-    READ_EPILOGUE
+    return expectElEnd(revisionElement) ? KoFilter::OK : KoFilter::WrongFormat;
 }
 
 #undef CURRENT_EL
@@ -2511,7 +2548,7 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_del()
 //! @todo: read more attributes and child elements
 KoFilter::ConversionStatus DocxXmlDocumentReader::read_ins()
 {
-    READ_PROLOGUE
+    const QString revisionElement = qualifiedName().toString();
 
     const QString changeId = QStringLiteral("ct%1").arg(++m_revisionId);
     const QString author = attributes().value(QStringLiteral("w:author")).toString();
@@ -2534,13 +2571,15 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_ins()
 
     while (!atEnd()) {
         readNext();
-        BREAK_IF_END_OF(CURRENT_EL)
+        BREAK_IF_END_OF_QSTRING(revisionElement)
         if (isStartElement()) {
             TRY_READ_IF(r)
             ELSE_TRY_READ_IF(bookmarkStart)
             ELSE_TRY_READ_IF(bookmarkEnd)
             ELSE_TRY_READ_IF(del)
             ELSE_TRY_READ_IF(ins)
+            ELSE_TRY_READ_IF(moveFrom)
+            ELSE_TRY_READ_IF(moveTo)
             ELSE_TRY_READ_IF_NS(m, oMath)
             ELSE_TRY_READ_IF_NS(m, oMathPara)
             ELSE_TRY_READ_IF(sdt)
@@ -2561,7 +2600,7 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_ins()
     region.endElement(); // deletion/insertion
     region.endElement(); // changed-region
     m_trackedChangesXml += regionXml;
-    READ_EPILOGUE
+    return expectElEnd(revisionElement) ? KoFilter::OK : KoFilter::WrongFormat;
 }
 
 #undef CURRENT_EL
@@ -2914,6 +2953,9 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_p()
             frameBuffer.open(QIODevice::WriteOnly);
             KoXmlWriter elementWriter(&frameBuffer);
             elementWriter.startElement("style:drop-cap");
+            if (m_dropCapInMargin) {
+                elementWriter.addAttribute("calligra:in-margin", "true");
+            }
             elementWriter.addAttribute("style:lines", m_dropCapLines);
             elementWriter.addAttributePt("style:distance", m_dropCapDistance);
             elementWriter.endElement(); // style-drop-cap
@@ -2929,17 +2971,21 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_p()
         m_currentParagraphStyle.addAttribute("style:master-page-name", "placeholder");
     }
 
+    bool emptyWithoutProperties = true;
     while (!atEnd()) {
         readNext();
         debugDocx << *this;
         BREAK_IF_END_OF(CURRENT_EL)
         if (isStartElement()) {
-            // ELSE_TRY_READ_IF(commentRangeEnd)
+            emptyWithoutProperties = false;
             TRY_READ_IF(sdt)
             ELSE_TRY_READ_IF(hyperlink)
             ELSE_TRY_READ_IF(del)
             ELSE_TRY_READ_IF(ins)
+            ELSE_TRY_READ_IF(moveFrom)
+            ELSE_TRY_READ_IF(moveTo)
             ELSE_TRY_READ_IF(commentRangeStart)
+            ELSE_TRY_READ_IF(commentRangeEnd)
             ELSE_TRY_READ_IF(bookmarkStart)
             ELSE_TRY_READ_IF(bookmarkEnd)
             ELSE_TRY_READ_IF(pPr) // CASE #400.1
@@ -2956,6 +3002,9 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_p()
     //---------------------------------------------
     // Prepare for List Style
     //---------------------------------------------
+    if (emptyWithoutProperties && !m_insideTableCell && !sectionAdded) {
+        m_currentParagraphStyle.addProperty("calligra:docx-plain-empty-paragraph", "true");
+    }
     if (m_listFound && m_currentBulletList.size() > m_currentListLevel) {
         m_currentBulletProperties = m_currentBulletList.at(m_currentListLevel);
 
@@ -3030,14 +3079,6 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_p()
     if (m_paragraphBorderInsetRight > 0.0) {
         const qreal margin = paragraphMargin(QStringLiteral("fo:margin-right")) - m_paragraphBorderInsetRight;
         m_currentParagraphStyle.addPropertyPt("fo:margin-right", margin);
-    }
-
-    // Calligra's Calibri/Carlito advances are slightly narrower than the
-    // Word-compatible renderer's.  Reserve a couple of points on the right so
-    // the same words break onto the same lines; the body still starts at the
-    // DOCX left margin.
-    if (!m_insideTableCell) {
-        m_currentParagraphStyle.addPropertyPt("fo:margin-right", paragraphMargin(QStringLiteral("fo:margin-right")) + 2.0);
     }
 
     collapseParagraphSpacing();
@@ -3247,16 +3288,6 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_p()
 
                 if (!paragraphXml.contains(QLatin1String("calligra:hard-break"))) {
                     body->addCompleteElement(paragraphXml.toUtf8());
-                    if (!hasParagraphContent && !m_insideTableCell && !m_headerActive && !m_footerActive) {
-                        // An empty Word paragraph still has a line box based
-                        // on the paragraph mark's font. Calligra's text layout
-                        // can collapse that box when the ODF paragraph has no
-                        // text run, causing blank lines to shrink and every
-                        // later paragraph to drift upward. A zero-width space
-                        // retains the inherited font metrics without painting
-                        // a visible character or adding horizontal advance.
-                        body->addTextNode(QString(QChar(0x200B)));
-                    }
                 } else {
                     QXmlStreamReader fragment(QStringLiteral("<root>") + paragraphXml + QStringLiteral("</root>"));
                     fragment.setNamespaceProcessing(false);
@@ -3404,6 +3435,8 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_smartTag()
             ELSE_TRY_READ_IF_NS(m, oMath)
             ELSE_TRY_READ_IF(del)
             ELSE_TRY_READ_IF(ins)
+            ELSE_TRY_READ_IF(moveFrom)
+            ELSE_TRY_READ_IF(moveTo)
             ELSE_TRY_READ_IF(sdt)
             SKIP_UNKNOWN
         }
@@ -4535,8 +4568,9 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_framePr()
     // MS 2007 behaves so that it ignores text and paragraph styles in
     // case of drop cap for the first letter(s), here we set a
     // variable to show we have encountered a drop cap.
-    if (!dropCap.isEmpty()) {
+    if (dropCap == QLatin1String("drop") || dropCap == QLatin1String("margin")) {
         m_dropCapStatus = DropCapRead;
+        m_dropCapInMargin = dropCap == QLatin1String("margin");
         m_dropCapDistance = 0;
         m_dropCapLines.clear();
         if (!lines.isEmpty()) {
@@ -5035,16 +5069,15 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_rFonts()
     const auto isFontAvailable = [](const QString &family) {
         return QFontInfo(QFont(family)).family().compare(family, Qt::CaseInsensitive) == 0;
     };
-    // Modern Word themes use Aptos. When it is not installed, Word-compatible
-    // renderers fall back to Calibri; leaving the name as Aptos makes Qt pick
-    // an arbitrary local face whose metrics change line breaks and pagination.
+    // Keep the Aptos family in the document even when Qt needs a local font
+    // to display it. Saving the display fallback would change the font.
     const auto wordFontFallback = [&isFontAvailable](const QString &family) {
         if (isFontAvailable(family)) {
             return family;
         }
         if (family.compare(QLatin1String("Aptos"), Qt::CaseInsensitive) == 0
             || family.compare(QLatin1String("Aptos Display"), Qt::CaseInsensitive) == 0) {
-            return QStringLiteral("Calibri");
+            return family;
         }
         // Word's monospace UI face is not usually installed on Linux.  Word
         // itself substitutes Arial for it when exporting/printing, and using
@@ -5716,6 +5749,8 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_fldSimple()
             ELSE_TRY_READ_IF(hyperlink)
             ELSE_TRY_READ_IF(del)
             ELSE_TRY_READ_IF(ins)
+            ELSE_TRY_READ_IF(moveFrom)
+            ELSE_TRY_READ_IF(moveTo)
             ELSE_TRY_READ_IF(bookmarkStart)
             ELSE_TRY_READ_IF(bookmarkEnd)
             ELSE_TRY_READ_IF_NS(m, oMathPara)
@@ -6289,7 +6324,12 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_highlight()
     READ_PROLOGUE
     const QXmlStreamAttributes attrs(attributes());
     READ_ATTR(val)
-    m_currentTextStyleProperties->setBackground(MSOOXML::Utils::ST_HighlightColor_to_QColor(val));
+    const QBrush highlight = MSOOXML::Utils::ST_HighlightColor_to_QColor(val);
+    if (highlight.style() != Qt::NoBrush) {
+        m_currentTextStyleProperties->setTextHighlight(highlight.color().name());
+    } else if (val == QLatin1String("none")) {
+        m_currentTextStyleProperties->setTextHighlight(QStringLiteral("none"));
+    }
     readNext();
     READ_EPILOGUE
 }
@@ -6495,6 +6535,8 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_tbl()
 {
     QScopedValueRollback<bool> wrappedTableScope(m_tableWrapsText, false);
     QScopedValueRollback<qreal> tablePercentScope(m_tablePreferredPercent, 0);
+    QScopedValueRollback<QString> autoFitScope(m_tableAutoFitLayout, QString());
+    QScopedValueRollback<bool> autoWidthScope(m_tableAutoWidth, false);
     m_table = KoTable::create();
     // Paragraph spacing does not collapse across a table boundary.
     m_previousParagraphBottomMargin = 0;
@@ -6616,6 +6658,31 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_tbl()
         m_tableMainStyle->setNumberHeadingRows(static_cast<int>(m_currentTableHeaderRows));
     }
 
+    if (m_currentDefaultCellStyle) {
+        using Style = MSOOXML::TableStyleProperties;
+        const auto &style = *m_currentDefaultCellStyle;
+        QStringList borders;
+        const auto append = [&borders, &style](auto flag, const KoBorder::BorderData &edge) {
+            if (!(style.setProperties & flag)) {
+                borders.append(QString());
+            } else if (edge.style == KoBorder::BorderNone) {
+                borders.append(QStringLiteral("none"));
+            } else {
+                const QColor color = edge.outerPen.color();
+                borders.append(QStringLiteral("%1pt %2 %3").arg(edge.outerPen.widthF())
+                    .arg(KoBorder::odfBorderStyleString(edge.style), color.isValid() ? color.name() : QStringLiteral("auto")));
+            }
+        };
+        append(Style::TopBorder, style.top);
+        append(Style::LeftBorder, style.left);
+        append(Style::BottomBorder, style.bottom);
+        append(Style::RightBorder, style.right);
+        append(Style::InsideHBorder, style.insideH);
+        append(Style::InsideVBorder, style.insideV);
+        if (borders.join(QString()).size() > 0) {
+            m_tableMainStyle->setTableBorders(borders.join(QLatin1Char('|')));
+        }
+    }
     m_table->setTableStyle(m_tableMainStyle);
 
     // Preferred cell widths (tcW) take precedence over the grid columns.  Word
@@ -6660,6 +6727,13 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_tbl()
         }
     }
 
+    if (m_tableAutoFitLayout == QLatin1String("autofit") || (m_tableAutoFitLayout.isEmpty() && m_tableAutoWidth)) {
+        if (qFuzzyCompare(m_tablePreferredPercent, 100.0)) {
+            m_tableMainStyle->setAutoFitMode(QStringLiteral("window"));
+        } else if (m_tableAutoWidth && (m_tableAutoFitLayout == QLatin1String("autofit") || m_tableColumnWidths.isEmpty())) {
+            m_tableMainStyle->setAutoFitMode(QStringLiteral("contents"));
+        }
+    }
     if (m_tablePreferredPercent > 0) {
         // Word aligns the first cell's text edge with the surrounding text.
         // ODF aligns the table border, so move it by the cell's padding while
@@ -6836,9 +6910,15 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_tblPr()
             ELSE_TRY_READ_IF(tblCellMar)
             ELSE_TRY_READ_IF(tblInd)
             else if (name() == QLatin1StringView("tblW")) {
-                if (attributes().value(QLatin1StringView("w:type")) == QLatin1StringView("pct")) {
+                const auto type = attributes().value(QLatin1StringView("w:type"));
+                m_tableAutoWidth = type == QLatin1StringView("auto");
+                if (type == QLatin1StringView("pct")) {
                     m_tablePreferredPercent = attributes().value(QLatin1StringView("w:w")).toDouble() / 50.0;
                 }
+                skipCurrentElement();
+            }
+            else if (name() == QLatin1StringView("tblLayout")) {
+                m_tableAutoFitLayout = attributes().value(QLatin1StringView("w:type")).toString();
                 skipCurrentElement();
             }
             ELSE_TRY_READ_IF_IN_CONTEXT(jc)
@@ -7119,6 +7199,13 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_trPr()
         readNext();
         BREAK_IF_END_OF(CURRENT_EL)
         if (isStartElement()) {
+            if (name() == QLatin1StringView("ins") || name() == QLatin1StringView("del")) {
+                m_table->rowAt(m_currentTableRowNumber)->setRevision(name().toString(),
+                    attributes().value(QStringLiteral("w:author")).toString(),
+                    attributes().value(QStringLiteral("w:date")).toString());
+                skipCurrentElement();
+                continue;
+            }
             TRY_READ_IF(trHeight)
             ELSE_TRY_READ_IF(tblHeader)
             ELSE_TRY_READ_IF(cnfStyle)

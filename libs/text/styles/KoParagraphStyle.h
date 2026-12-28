@@ -156,7 +156,10 @@ public:
         NextStyle, ///< holds the styleId of the style to be used on a new paragraph
         ParagraphListStyleId, ///< this holds the listStyleId of the list got from style:list-style-name property from ODF 1.2
         EndCharStyle, // QSharedPointer<KoCharacterStyle>  used when final line is empty
-        ContextualSpacing ///< bool, suppress paragraph margins between paragraphs of the same style
+        ContextualSpacing, ///< bool, suppress paragraph margins between paragraphs of the same style
+        DocxPlainEmptyParagraph, ///< Empty DOCX paragraph with no explicit properties
+        DropCapsInMargin, ///< Place the dropped initial in the margin on DOCX export
+        DocxStyleId, ///< Original identifier of a named DOCX paragraph style
     };
 
     enum AutoSpace {

@@ -6,6 +6,7 @@
 #include "DeleteTableColumnCommand.h"
 
 #include "KoTableColumnAndRowStyleManager.h"
+#include "KoParagraphStyle.h"
 #include <KoTextEditor.h>
 
 #include <QTextTable>
@@ -51,12 +52,32 @@ void DeleteTableColumnCommand::redo()
             m_selectionColumnSpan = 1;
         }
 
-        m_table->removeColumns(m_selectionColumn, m_selectionColumnSpan);
+        const bool keepsTable = m_selectionColumnSpan < m_table->columns();
+        const auto previousBlock = m_table->firstCursorPosition().block().previous();
+        const auto previousFormat = previousBlock.blockFormat();
+        auto *cursor = m_textEditor->cursor();
+        cursor->beginEditBlock();
 
         m_deletedStyles.reserve(m_selectionColumnSpan);
+        qreal removedWidth = 0;
         for (int i = m_selectionColumn; i < m_selectionColumn + m_selectionColumnSpan; ++i) {
-            m_deletedStyles.append(carsManager.columnStyle(i));
+            const auto style = carsManager.columnStyle(i);
+            m_deletedStyles.append(style);
+            removedWidth += style.columnWidth();
         }
         carsManager.removeColumns(m_selectionColumn, m_selectionColumnSpan);
+        m_table->removeColumns(m_selectionColumn, m_selectionColumnSpan);
+        if (keepsTable) {
+            auto format = m_table->format();
+            const auto width = format.width();
+            if (width.type() == QTextLength::FixedLength && removedWidth > 0 && width.rawValue() > removedWidth) {
+                format.setWidth(QTextLength(QTextLength::FixedLength, width.rawValue() - removedWidth));
+                m_table->setFormat(format);
+            }
+            if (previousFormat.hasProperty(KoParagraphStyle::HiddenByTable)) {
+                QTextCursor(m_table->firstCursorPosition().block().previous()).setBlockFormat(previousFormat);
+            }
+        }
+        cursor->endEditBlock();
     }
 }

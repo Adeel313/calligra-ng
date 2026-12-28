@@ -71,6 +71,9 @@ struct PageGeometry {    bool valid = false;
     QString sectionType = QStringLiteral("nextPage");
     int columns = 1;
     qreal columnGap = 0;
+    qreal docxHeaderOffset = -1;
+    qreal docxFooterOffset = -1;
+    qreal docxSingleColumnGap = -1;
     QString borderTop;
     QString borderRight;
     QString borderBottom;
@@ -442,7 +445,7 @@ QByteArray emptyCustomPropertiesPart()
     return result;
 }
 
-QByteArray settingsPart(bool evenAndOddHeaders)
+QByteArray settingsPart(bool evenAndOddHeaders, bool recordRevisions)
 {
     QByteArray result;
     QBuffer buffer(&result);
@@ -451,6 +454,10 @@ QByteArray settingsPart(bool evenAndOddHeaders)
     writer.startDocument(nullptr);
     writer.startElement("w:settings");
     writer.addAttribute("xmlns:w", "http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+    if (recordRevisions) {
+        writer.startElement("w:trackRevisions");
+        writer.endElement();
+    }
     if (evenAndOddHeaders) {
         writer.startElement("w:evenAndOddHeaders");
         writer.endElement();
@@ -528,7 +535,7 @@ QByteArray emptyNotesPart(const char *rootElement, const char *noteElement, cons
     return result;
 }
 
-void writePackageMetadata(DocxFile &docxFile, KoStore *store, bool evenAndOddHeaders,
+void writePackageMetadata(DocxFile &docxFile, KoStore *store, bool evenAndOddHeaders, bool recordRevisions,
                           bool hasComments, bool hasFootnotes, bool hasEndnotes)
 {
     const OdtMetadata metadata = readOdtMetadata(store);
@@ -559,7 +566,7 @@ void writePackageMetadata(DocxFile &docxFile, KoStore *store, bool evenAndOddHea
                              QStringLiteral("settings.xml"));
     docxFile.addContentFile(QString(), QStringLiteral("/word/settings.xml"),
                             QByteArrayLiteral("application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"),
-                            settingsPart(evenAndOddHeaders));
+                            settingsPart(evenAndOddHeaders, recordRevisions));
 
     docxFile.addRelationship(QStringLiteral("word/document.xml"),
                              QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable"),
@@ -764,6 +771,9 @@ void exportMasterPageSections(OdfReaderDocxContext &context, OdfTextReader &text
                             geometry.marginLeft = pageMargin(QStringLiteral("fo:margin-left"));
                             geometry.bodyBottomMargin = KoUnit::parseValue(
                                 attrs.value(QStringLiteral("calligra:docx-body-bottom-margin")).toString());
+                            geometry.docxHeaderOffset = KoUnit::parseValue(attrs.value(QStringLiteral("calligra:docx-header-offset")).toString(), -1);
+                            geometry.docxFooterOffset = KoUnit::parseValue(attrs.value(QStringLiteral("calligra:docx-footer-offset")).toString(), -1);
+                            geometry.docxSingleColumnGap = KoUnit::parseValue(attrs.value(QStringLiteral("calligra:docx-single-column-gap")).toString(), -1);
                             geometry.numberFormat = attrs.value(QStringLiteral("style:num-format")).toString();
                             geometry.landscape = attrs.value(QStringLiteral("style:print-orientation")) == QLatin1StringView("landscape");
                             const QString allBorder = attrs.value(QStringLiteral("fo:border")).toString();
@@ -944,9 +954,11 @@ void exportMasterPageSections(OdfReaderDocxContext &context, OdfTextReader &text
     };
     writeReferences(headers, "w:headerReference");
     writeReferences(footers, "w:footerReference");
-    writer.startElement("w:type");
-    writer.addAttribute("w:val", geometry.sectionType);
-    writer.endElement(); // w:type
+    if (geometry.sectionType != QLatin1String("nextPage")) {
+        writer.startElement("w:type");
+        writer.addAttribute("w:val", geometry.sectionType);
+        writer.endElement(); // w:type
+    }
     if (geometry.valid) {
         writer.startElement("w:pgSz");
         writer.addAttribute("w:w", toTwips(geometry.pageWidth));
@@ -968,29 +980,32 @@ void exportMasterPageSections(OdfReaderDocxContext &context, OdfTextReader &text
             : geometry.marginBottom + (footers.isEmpty() ? 0 : geometry.footerMinHeight);
         writer.addAttribute("w:bottom", toTwips(bodyBottom));
         writer.addAttribute("w:left", toTwips(geometry.marginLeft));
-        writer.addAttribute("w:header", toTwips(geometry.marginTop));
-        writer.addAttribute("w:footer", toTwips(geometry.marginBottom));
+        writer.addAttribute("w:header", toTwips(headers.isEmpty() && geometry.docxHeaderOffset >= 0 ? geometry.docxHeaderOffset : geometry.marginTop));
+        writer.addAttribute("w:footer", toTwips(footers.isEmpty() && geometry.docxFooterOffset >= 0 ? geometry.docxFooterOffset : geometry.marginBottom));
         writer.addAttribute("w:gutter", 0);
         writer.endElement(); // w:pgMar
         writePageBorders(writer, geometry);
     }
-    if (!geometry.numberFormat.isEmpty()) {
-        const QHash<QString, QString> formats = {{QStringLiteral("i"), QStringLiteral("lowerRoman")},
-                                                {QStringLiteral("I"), QStringLiteral("upperRoman")},
-                                                {QStringLiteral("a"), QStringLiteral("lowerLetter")},
-                                                {QStringLiteral("A"), QStringLiteral("upperLetter")}};
+    static const QHash<QString, QString> formats = {{QStringLiteral("i"), QStringLiteral("lowerRoman")},
+                                                    {QStringLiteral("I"), QStringLiteral("upperRoman")},
+                                                    {QStringLiteral("a"), QStringLiteral("lowerLetter")},
+                                                    {QStringLiteral("A"), QStringLiteral("upperLetter")}};
+    const auto format = formats.constFind(geometry.numberFormat);
+    if (format != formats.cend()) {
         writer.startElement("w:pgNumType");
-        writer.addAttribute("w:fmt", formats.value(geometry.numberFormat, QStringLiteral("decimal")));
+        writer.addAttribute("w:fmt", format.value());
         writer.endElement();
     }
     if (headers.contains(QStringLiteral("first")) || footers.contains(QStringLiteral("first"))) {
         writer.startElement("w:titlePg");
         writer.endElement();
     }
-    if (geometry.columns > 1) {
+    if (geometry.columns > 1 || geometry.docxSingleColumnGap >= 0) {
         writer.startElement("w:cols");
-        writer.addAttribute("w:num", geometry.columns);
-        writer.addAttribute("w:space", toTwips(geometry.columnGap));
+        if (geometry.columns > 1) {
+            writer.addAttribute("w:num", geometry.columns);
+        }
+        writer.addAttribute("w:space", toTwips(geometry.columns > 1 ? geometry.columnGap : geometry.docxSingleColumnGap));
         writer.endElement();
     }
     writer.endElement(); // w:sectPr
@@ -1568,7 +1583,7 @@ KoFilter::ConversionStatus DocxExport::convert(const QByteArray &from, const QBy
     // Emit the package metadata and the standard supporting parts.  Callers
     // that inspect a DOCX package expect these parts even when the document
     // has no comments, notes, custom properties, or explicit settings.
-    writePackageMetadata(docxFile, odfStore, docxBackendContext.evenAndOddHeaders,
+    writePackageMetadata(docxFile, odfStore, docxBackendContext.evenAndOddHeaders, docxBackendContext.recordRevisions,
                          commentsExist,
                          !docxBackendContext.footnotesContent().isEmpty(),
                          !docxBackendContext.endnotesContent().isEmpty());

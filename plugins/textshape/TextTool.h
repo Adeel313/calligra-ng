@@ -169,6 +169,10 @@ public:
 
     /// Aligns the table under the cursor within the text area.
     void setTableAlignment(Qt::Alignment alignment);
+    void setTableAutoFit(bool window);
+    Q_INVOKABLE bool splitTableAtRow(int row);
+    Q_INVOKABLE bool sortTableRows(int column, bool descending, bool keepHeader);
+    Q_INVOKABLE bool applyNamedTableLook(const QString &name);
 
     /// Applies one of the border presets (all, outside, inside or none) to the
     /// selected cells, or to the whole table when nothing is selected.

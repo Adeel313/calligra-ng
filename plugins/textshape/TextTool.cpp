@@ -11,6 +11,8 @@
  */
 
 #include "TextTool.h"
+
+#include <KoTableEdits.h>
 #include <KoShapeGroup.h>
 
 #include "FontFamilyAction.h"
@@ -58,6 +60,9 @@
 #include <KoTextEditingPlugin.h>
 #include <KoTextEditingRegistry.h>
 #include <KoTableCellStyle.h>
+#include <KoTableColumnAndRowStyleManager.h>
+#include <KoTableColumnStyle.h>
+#include <KoTableRowStyle.h>
 #include <KoTableStyle.h>
 #include <KoTextEditor.h>
 #include <KoTextLayoutRootArea.h>
@@ -76,6 +81,9 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QComboBox>
+#include <QCollator>
+#include <QCheckBox>
+#include <QLocale>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -917,6 +925,52 @@ void TextTool::createActions()
         action = new QAction(koIcon("edit-table-cell-split"), i18n("Split Cells"), this);
         addAction("split_tablecells", action);
         connect(action, &QAction::triggered, this, &TextTool::splitTableCells);
+
+        auto *splitTable = new QAction(koIcon("edit-table-cell-split"), i18n("Split Table"), this);
+        addAction("split_table_at_row", splitTable);
+        connect(splitTable, &QAction::triggered, this, [this] {
+            if (!splitTableAtRow(0)) {
+                KMessageBox::information(canvas()->canvasWidget(), i18n("Place the cursor after the first row in a table. A split cannot cross a merged cell or move protected or unsupported content."));
+            }
+        });
+        auto *fitContents = new QAction(koIcon("zoom-fit-best"), i18n("AutoFit to Contents"), this);
+        addAction("table_autofit_contents", fitContents);
+        connect(fitContents, &QAction::triggered, this, [this] { setTableAutoFit(false); });
+        auto *fitWindow = new QAction(koIcon("zoom-fit-width"), i18n("AutoFit to Window"), this);
+        addAction("table_autofit_window", fitWindow);
+        connect(fitWindow, &QAction::triggered, this, [this] { setTableAutoFit(true); });
+
+        auto *clearTableStyle = new QAction(i18n("Clear Table Style"), this);
+        addAction("clear_table_style", clearTableStyle);
+        connect(clearTableStyle, &QAction::triggered, this, [this] { applyNamedTableLook(QStringLiteral("plain")); });
+        auto *sortTable = new QAction(i18n("Sort Table…"), this);
+        addAction("sort_table_rows", sortTable);
+        connect(sortTable, &QAction::triggered, this, [this] {
+            const auto *table = m_textEditor ? m_textEditor->currentTable() : nullptr;
+            if (!table) {
+                return;
+            }
+            QDialog dialog(canvas()->canvasWidget());
+            dialog.setWindowTitle(i18n("Sort Table"));
+            auto *form = new QFormLayout(&dialog);
+            auto *column = new QSpinBox(&dialog);
+            column->setRange(1, table->columns());
+            auto *order = new QComboBox(&dialog);
+            order->addItem(i18n("Ascending"));
+            order->addItem(i18n("Descending"));
+            auto *header = new QCheckBox(i18n("Keep the header row"), &dialog);
+            header->setChecked(true);
+            form->addRow(i18n("Column"), column);
+            form->addRow(i18n("Order"), order);
+            form->addRow(header);
+            auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+            connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            form->addRow(buttons);
+            if (dialog.exec() == QDialog::Accepted && !sortTableRows(column->value(), order->currentIndex() == 1, header->isChecked())) {
+                KMessageBox::information(canvas()->canvasWidget(), i18n("Select an editable table without merged cells or anchored objects."));
+            }
+        });
 
         const auto addTableAlignment = [this](const QString &name, const QString &label, const QString &icon, Qt::Alignment alignment) {
             auto *align = new QAction(QIcon::fromTheme(icon), label, this);
@@ -3009,6 +3063,11 @@ void TextTool::updateActions()
         action("split_tablecells")->setEnabled(hasTable && notInAnnotation);
         action("activate_borderpainter")->setEnabled(hasTable && notInAnnotation);
         action("format_table")->setEnabled(hasTable && notInAnnotation);
+        action("clear_table_style")->setEnabled(hasTable && notInAnnotation);
+        action("sort_table_rows")->setEnabled(hasTable && notInAnnotation);
+        action("split_table_at_row")->setEnabled(hasTable && notInAnnotation);
+        action("table_autofit_contents")->setEnabled(hasTable && notInAnnotation);
+        action("table_autofit_window")->setEnabled(hasTable && notInAnnotation);
         action("table_align_left")->setEnabled(hasTable && notInAnnotation);
         action("table_align_center")->setEnabled(hasTable && notInAnnotation);
         action("table_align_right")->setEnabled(hasTable && notInAnnotation);
@@ -3829,6 +3888,144 @@ void TextTool::setTableCellBackground(const QBrush &brush)
     Q_EMIT tableStateChanged();
 }
 
+bool TextTool::sortTableRows(int column, bool descending, bool keepHeader)
+{
+    auto *editor = m_textEditor.data();
+    if (!editor || editor->isEditProtected() || (m_changeTracker && m_changeTracker->recordChanges())) {
+        return false;
+    }
+    auto *document = editor->document();
+    QTextCursor cursor(document);
+    cursor.setPosition(editor->position());
+    auto *table = cursor.currentTable();
+    if (!table || column < 1 || column > table->columns() || table->format().boolProperty(KoTableStyle::TableIsProtected)) {
+        return false;
+    }
+    const int headerRows = keepHeader ? qMax(1, table->format().headerRowCount()) : 0;
+    if (table->rows() - headerRows < 2) {
+        return true;
+    }
+    if (auto *ranges = KoTextDocument(document).textRangeManager()) {
+        if (!ranges->textRangesChangingWithin(document, table->firstPosition(), table->lastPosition(), 0, document->characterCount()).isEmpty()) {
+            return false;
+        }
+    }
+    struct Cell {
+        QTextCharFormat format;
+        QTextBlockFormat block;
+        QTextDocumentFragment content;
+    };
+    struct Row {
+        QString key;
+        double number;
+        int original;
+        QList<Cell> cells;
+    };
+    QList<Row> rows;
+    bool numeric = true;
+    for (int row = headerRows; row < table->rows(); ++row) {
+        Row entry{{}, 0, row, {}};
+        for (int col = 0; col < table->columns(); ++col) {
+            const auto cell = table->cellAt(row, col);
+            if (cell.rowSpan() != 1 || cell.columnSpan() != 1 || cell.format().boolProperty(KoTableCellStyle::CellIsProtected)) {
+                return false;
+            }
+            auto source = cell.firstCursorPosition();
+            source.setPosition(cell.lastPosition(), QTextCursor::KeepAnchor);
+            if (source.selectedText().contains(QChar::ObjectReplacementCharacter) || source.selectedText().contains(QChar(0xfdd0))
+                || source.selectedText().contains(QChar(0xfdd1))) {
+                return false;
+            }
+            for (auto block = cell.firstCursorPosition().block(); block.isValid() && block.position() <= cell.lastPosition(); block = block.next()) {
+                if (QTextCursor(block).currentTable() != table || block.blockFormat().hasProperty(KoParagraphStyle::GeneratedDocument)) {
+                    return false;
+                }
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    if (it.fragment().charFormat().intProperty(KoCharacterStyle::ChangeTrackerId)) {
+                        return false;
+                    }
+                }
+            }
+            if (col == column - 1) {
+                entry.key = source.selectedText().trimmed();
+                bool valid = false;
+                entry.number = QLocale().toDouble(entry.key, &valid);
+                numeric = numeric && valid;
+            }
+            entry.cells.append({cell.format(), cell.firstCursorPosition().blockFormat(), QTextDocumentFragment(source)});
+        }
+        rows.append(std::move(entry));
+    }
+    QCollator collator;
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    collator.setNumericMode(true);
+    std::stable_sort(rows.begin(), rows.end(), [&](const Row &a, const Row &b) {
+        if (numeric) {
+            return descending ? a.number > b.number : a.number < b.number;
+        }
+        return descending ? collator.compare(a.key, b.key) > 0 : collator.compare(a.key, b.key) < 0;
+    });
+    bool unchanged = true;
+    for (int row = 0; row < rows.size(); ++row) {
+        unchanged = unchanged && rows.at(row).original == row + headerRows;
+    }
+    if (unchanged) {
+        return true;
+    }
+    // Row and column sizes stay on the existing grid. Cell contents and formatting follow their row.
+    editor->beginEditBlock(kundo2_i18n("Sort Table Rows"));
+    cursor.beginEditBlock();
+    for (int row = 0; row < rows.size(); ++row) {
+        const auto &entry = rows.at(row);
+        for (int col = 0; col < entry.cells.size(); ++col) {
+            auto cell = table->cellAt(row + headerRows, col);
+            const auto &value = entry.cells.at(col);
+            cell.setFormat(value.format);
+            auto insertion = cell.firstCursorPosition();
+            insertion.setPosition(cell.lastPosition(), QTextCursor::KeepAnchor);
+            insertion.removeSelectedText();
+            insertion.setBlockFormat(value.block);
+            insertion.insertFragment(value.content);
+        }
+    }
+    cursor.endEditBlock();
+    editor->endEditBlock();
+    Q_EMIT tableStateChanged();
+    return true;
+}
+
+bool TextTool::applyNamedTableLook(const QString &name)
+{
+    static const QHash<QString, int> looks{
+        {QStringLiteral("plain"), PlainLook}, {QStringLiteral("grid"), GridLook},
+        {QStringLiteral("light grid"), LightGridLook}, {QStringLiteral("banded"), BandedLook},
+        {QStringLiteral("header"), HeaderLook}, {QStringLiteral("emphasis"), EmphasisLook},
+    };
+    const auto look = looks.constFind(name);
+    if (!m_textEditor || !m_textEditor->currentTable() || m_textEditor->isEditProtected() || look == looks.constEnd()
+        || m_textEditor->currentTable()->format().boolProperty(KoTableStyle::TableIsProtected)) {
+        return false;
+    }
+    applyTableLook(look.value());
+    return true;
+}
+
+void TextTool::setTableAutoFit(bool window)
+{
+    if (KoTableEdits::setAutoFit(m_textEditor.data(), window)) {
+        Q_EMIT tableStateChanged();
+    }
+}
+
+bool TextTool::splitTableAtRow(int row)
+{
+    if (!KoTableEdits::splitAtRow(m_textEditor.data(), row)) {
+        return false;
+    }
+    Q_EMIT tableStateChanged();
+    return true;
+}
+
 void TextTool::setTableAlignment(Qt::Alignment alignment)
 {
     KoTextEditor *textEditor = m_textEditor.data();
@@ -3871,7 +4068,8 @@ void TextTool::formatTable()
     auto *width = new QSpinBox(&dialog);
     width->setRange(10, 100);
     width->setSuffix(i18n(" %"));
-    width->setValue(before.width().type() == QTextLength::PercentageLength ? int(qRound(before.width().rawValue())) : 100);
+    const int initialWidth = before.width().type() == QTextLength::PercentageLength ? qRound(before.width().rawValue()) : 100;
+    width->setValue(initialWidth);
     layout->addRow(i18n("Width:"), width);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
@@ -3885,7 +4083,10 @@ void TextTool::formatTable()
 
     QTextTableFormat after = before;
     after.setAlignment(Qt::Alignment(alignment->currentData().toInt()));
-    after.setWidth(QTextLength(QTextLength::PercentageLength, width->value()));
+    if (!before.hasProperty(KoTableStyle::AutoFitMode) || width->value() != initialWidth) {
+        after.setWidth(QTextLength(QTextLength::PercentageLength, width->value()));
+        after.clearProperty(KoTableStyle::AutoFitMode);
+    }
     if (after == before) {
         return;
     }
@@ -3999,6 +4200,10 @@ void TextTool::applyTableLook(int look)
 
     const QTextTableFormat formatBefore = table->format();
     QTextTableFormat formatAfter = formatBefore;
+    formatAfter.clearProperty(KoTableStyle::StyleId);
+    formatAfter.clearProperty(KoTableStyle::TableTemplate);
+    formatAfter.clearProperty(KoTableStyle::UseBandingColumnStyles);
+    formatAfter.clearProperty(KoTableStyle::UseLastColumnStyles);
     formatAfter.setProperty(KoTableStyle::UseFirstRowStyles, desired.headerRow);
     formatAfter.setProperty(KoTableStyle::UseBandingRowStyles, desired.bandedRows);
     formatAfter.setProperty(KoTableStyle::UseLastRowStyles, desired.lastRow);

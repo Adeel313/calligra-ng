@@ -10,6 +10,9 @@
 
 // Qt
 #include <QRegularExpression>
+#include <QBuffer>
+#include <QDomDocument>
+#include <QTextBoundaryFinder>
 #include <QSet>
 #include <QtGlobal>
 #include <QUrl>
@@ -18,6 +21,7 @@
 #include <KoOdfStyle.h>
 #include <KoOdfStyleManager.h>
 #include <KoOdfStyleProperties.h>
+#include <KoOdfParagraphProperties.h>
 #include <KoUnit.h>
 #include <KoXmlWriter.h>
 
@@ -37,6 +41,103 @@ static bool toTwipsValue(const QString &value, qint64 *twips);
 static bool toTwipsOffset(const QString &value, qint64 *twips);
 static QByteArray sectionProperties(const QByteArray &base, int columns, int gapTwips);
 
+struct OdfTextReaderDocxBackend::DropCapParagraph {
+    DropCapParagraph(KoXmlWriter *output, const AttributeSet &attributes, int depth)
+        : output(output), writer(&buffer), attributes(attributes), depth(depth)
+    {
+        buffer.open(QIODevice::ReadWrite);
+    }
+
+    void flush()
+    {
+        // Word stores the initial in a framed paragraph before the body paragraph.
+        QDomDocument document;
+        if (!document.setContent(buffer.data())) {
+            output->addCompleteElement(buffer.data().constData());
+            return;
+        }
+        const auto paragraph = document.documentElement();
+        const auto properties = paragraph.firstChildElement(QStringLiteral("w:pPr"));
+        auto run = properties.isNull() ? paragraph.firstChildElement() : properties.nextSiblingElement();
+        auto text = run.firstChildElement(QStringLiteral("w:t"));
+        const QString content = text.text();
+        const QString length = attributes.value(QStringLiteral("style:length"), QStringLiteral("1"));
+        const int lines = qBound(1, attributes.value(QStringLiteral("style:lines"), QStringLiteral("3")).toInt(), 10);
+        int boundary = 0;
+        if (length == QLatin1String("word")) {
+            while (boundary < content.size() && !content.at(boundary).isSpace()) {
+                ++boundary;
+            }
+        } else {
+            QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, content);
+            for (int count = qBound(0, length.toInt(), 100); count > 0 && boundary >= 0; --count) {
+                boundary = graphemes.toNextBoundary();
+            }
+        }
+        const auto runProperties = run.firstChildElement(QStringLiteral("w:rPr"));
+        const auto firstContent = runProperties.isNull() ? run.firstChildElement() : runProperties.nextSiblingElement();
+        if (run.tagName() != QLatin1String("w:r") || firstContent != text || !text.firstChild().isText()
+            || boundary <= 0 || (boundary >= content.size() && run.nextSiblingElement().isNull())) {
+            output->addCompleteElement(buffer.data().constData());
+            return;
+        }
+
+        auto initial = document.createElement(QStringLiteral("w:r"));
+        if (!runProperties.isNull()) {
+            initial.appendChild(runProperties.cloneNode(true));
+        }
+        auto initialText = text.cloneNode(true).toElement();
+        initialText.firstChild().toText().setData(content.left(boundary));
+        initial.appendChild(initialText);
+        if (boundary >= content.size()) {
+            run.removeChild(text);
+            if (run.firstChildElement() == runProperties && runProperties.nextSiblingElement().isNull()) {
+                document.documentElement().removeChild(run);
+            }
+        } else {
+            text.firstChild().toText().setData(content.mid(boundary));
+        }
+        auto font = initial.firstChildElement(QStringLiteral("w:rPr"));
+        if (font.isNull()) {
+            font = document.createElement(QStringLiteral("w:rPr"));
+            initial.insertBefore(font, initial.firstChild());
+        }
+        auto size = font.firstChildElement(QStringLiteral("w:sz"));
+        const int bodySize = qMax(2, size.attribute(QStringLiteral("w:val"), QStringLiteral("24")).toInt());
+        if (size.isNull()) {
+            size = document.createElement(QStringLiteral("w:sz"));
+            font.appendChild(size);
+        }
+        size.setAttribute(QStringLiteral("w:val"), qMin(1638, bodySize * lines));
+        const bool inMargin = attributes.value(QStringLiteral("calligra:in-margin")) == QLatin1String("true");
+        output->startElement("w:p");
+        output->startElement("w:pPr");
+        output->startElement("w:framePr");
+        output->addAttribute("w:dropCap", inMargin ? "margin" : "drop");
+        output->addAttribute("w:lines", lines);
+        output->addAttribute("w:wrap", "around");
+        output->addAttribute("w:vAnchor", "text");
+        output->addAttribute("w:hAnchor", inMargin ? "page" : "text");
+        qint64 distance = 0;
+        if (toTwipsValue(attributes.value(QStringLiteral("style:distance")), &distance) && distance > 0) {
+            output->addAttribute("w:hSpace", static_cast<int>(distance));
+        }
+        output->endElement();
+        output->endElement();
+        QDomDocument initialDocument;
+        initialDocument.appendChild(initialDocument.importNode(initial, true));
+        output->addCompleteElement(initialDocument.toByteArray(-1).constData());
+        output->endElement();
+        output->addCompleteElement(document.toByteArray(-1).constData());
+    }
+
+    KoXmlWriter *output;
+    QBuffer buffer;
+    KoXmlWriter writer;
+    AttributeSet attributes;
+    int depth;
+};
+
 // ================================================================
 //                 class OdfTextReaderDocxBackend
 
@@ -46,7 +147,6 @@ OdfTextReaderDocxBackend::OdfTextReaderDocxBackend()
     , m_currentOutlineLevel(-1)
     , m_commentIndex(0)
     , m_insideListItem(0)
-    , m_writeComment(false)
     , m_insideComment(false)
     , m_insideDcCreator(false)
     , m_insideDcDate(false)
@@ -69,15 +169,53 @@ void OdfTextReaderDocxBackend::elementOfficeAnnotation(KoXmlStreamReader &reader
     KoXmlWriter *writer = docxContext->m_commentsWriter;
 
     if (reader.isStartElement()) {
-        m_writeComment = true;
+        const int id = m_commentIndex++;
+        auto *bodyWriter = currentWriter(docxContext);
+        const auto attrs = reader.attributes();
+        const auto name = attrs.value("text:name").toString();
+        if (!name.isEmpty() && attrs.value("officeooo:has-range") == QLatin1String("true")) {
+            m_commentRanges.insert(name, id);
+            bodyWriter->startElement("w:commentRangeStart");
+            bodyWriter->addAttribute("w:id", id);
+            bodyWriter->endElement();
+        } else {
+            bodyWriter->startElement("w:r");
+            bodyWriter->startElement("w:commentReference");
+            bodyWriter->addAttribute("w:id", id);
+            bodyWriter->endElement();
+            bodyWriter->endElement();
+        }
         m_insideComment = true;
         writer->startElement("w:comment");
-        writer->addAttribute("w:id", m_commentIndex);
+        writer->addAttribute("w:id", id);
     } else {
         writer->endElement(); // w:comment
         m_insideComment = false;
     }
-    Q_UNUSED(reader);
+}
+
+void OdfTextReaderDocxBackend::elementOfficeAnnotationEnd(KoXmlStreamReader &reader, OdfReaderContext *context)
+{
+    auto *docxContext = dynamic_cast<OdfReaderDocxContext *>(context);
+    if (!docxContext || !reader.isStartElement()) {
+        return;
+    }
+    const auto name = reader.attributes().value("text:name").toString();
+    const auto range = m_commentRanges.find(name);
+    if (range == m_commentRanges.end()) {
+        return;
+    }
+    const int id = range.value();
+    m_commentRanges.erase(range);
+    auto *writer = currentWriter(docxContext);
+    writer->startElement("w:commentRangeEnd");
+    writer->addAttribute("w:id", id);
+    writer->endElement();
+    writer->startElement("w:r");
+    writer->startElement("w:commentReference");
+    writer->addAttribute("w:id", id);
+    writer->endElement();
+    writer->endElement();
 }
 
 void OdfTextReaderDocxBackend::elementDcCreator(KoXmlStreamReader &reader, OdfReaderContext *context)
@@ -118,6 +256,24 @@ void OdfTextReaderDocxBackend::elementTextH(KoXmlStreamReader &reader, OdfReader
     }
 }
 
+static void writeRunProperties(KoXmlWriter *writer, KoOdfStyleProperties *properties, const QString &styleId)
+{
+    QByteArray markup;
+    QBuffer buffer(&markup);
+    KoXmlWriter propertyWriter(&buffer);
+    propertyWriter.startElement("w:rPr", false);
+    if (!styleId.isEmpty()) {
+        propertyWriter.startElement("w:rStyle");
+        propertyWriter.addAttribute("w:val", styleId);
+        propertyWriter.endElement();
+    }
+    DocxStyleHelper::handleTextStyles(properties, &propertyWriter);
+    propertyWriter.endElement();
+    if (markup != "<w:rPr/>") {
+        writer->addCompleteElement(markup.constData());
+    }
+}
+
 void OdfTextReaderDocxBackend::elementTextP(KoXmlStreamReader &reader, OdfReaderContext *context)
 {
     DEBUG_BACKEND();
@@ -140,14 +296,7 @@ void OdfTextReaderDocxBackend::elementTextP(KoXmlStreamReader &reader, OdfReader
             seen.insert(ancestor->name());
             ancestry.prepend(ancestor);
         }
-        KoOdfStyleProperties merged;
-        QString master;
-        for (KoOdfStyle *ancestor : std::as_const(ancestry)) {
-            if (!ancestor->masterPageName().isEmpty()) master = ancestor->masterPageName();
-            if (auto *properties = ancestor->properties("style:paragraph-properties")) {
-                // Merge the pagination and decoration properties inherited by
-                // automatic styles, without discarding explicit overrides.
-                for (const QString &key : {QStringLiteral("fo:break-before"), QStringLiteral("fo:break-after"),
+        const QStringList paragraphKeys{QStringLiteral("fo:break-before"), QStringLiteral("fo:break-after"),
                      QStringLiteral("style:page-number"), QStringLiteral("fo:keep-with-next"),
                      QStringLiteral("fo:keep-together"), QStringLiteral("fo:background-color"), QStringLiteral("fo:border"),
                      QStringLiteral("fo:border-top"), QStringLiteral("fo:border-bottom"),
@@ -157,7 +306,15 @@ void OdfTextReaderDocxBackend::elementTextP(KoXmlStreamReader &reader, OdfReader
                      QStringLiteral("fo:margin-top"), QStringLiteral("fo:margin-bottom"),
                      QStringLiteral("fo:margin-left"), QStringLiteral("fo:margin-right"),
                      QStringLiteral("fo:text-indent"), QStringLiteral("fo:line-height"),
-                     QStringLiteral("fo:text-align"), QStringLiteral("style:writing-mode")}) {
+                     QStringLiteral("fo:text-align"), QStringLiteral("style:writing-mode")};
+        KoOdfStyleProperties merged;
+        QString master;
+        for (KoOdfStyle *ancestor : std::as_const(ancestry)) {
+            if (!ancestor->masterPageName().isEmpty()) master = ancestor->masterPageName();
+            if (auto *properties = ancestor->properties("style:paragraph-properties")) {
+                // Merge the pagination and decoration properties inherited by
+                // automatic styles, without discarding explicit overrides.
+                for (const QString &key : paragraphKeys) {
                     const QString value = properties->attribute(key);
                     if (!value.isEmpty()) merged.setAttribute(key, value);
                 }
@@ -183,16 +340,40 @@ void OdfTextReaderDocxBackend::elementTextP(KoXmlStreamReader &reader, OdfReader
             if (restart.toInt() > 0) {
                 const QByteArray attribute = " w:start=\"" + restart.toUtf8() + "\"";
                 const QByteArray prefix = QByteArray("<w:pgNumType") + attribute;
-                const QByteArray element = prefix + "/></w:sectPr>";
-                if (section.contains("<w:pgNumType")) section.replace("<w:pgNumType", prefix);
-                else section.replace("</w:sectPr>", element);
+                if (section.contains("<w:pgNumType")) {
+                    section.replace("<w:pgNumType", prefix);
+                } else {
+                    const auto following = section.indexOf("<w:cols");
+                    const auto titlePage = section.indexOf("<w:titlePg");
+                    const auto end = section.indexOf("</w:sectPr>");
+                    const auto position = qMin(following < 0 ? end : following, titlePage < 0 ? end : titlePage);
+                    if (position >= 0) {
+                        section.insert(position, prefix + "/>");
+                    }
+                }
             }
-            if (sectionBreakBefore == QLatin1String("auto")) {
-                section.replace("w:val=\"nextPage\"", "w:val=\"continuous\"");
+            if (sectionBreakBefore == QLatin1String("auto") && !section.contains("<w:type ")) {
+                const auto pageSize = section.indexOf("<w:pgSz");
+                const auto end = section.indexOf("</w:sectPr>");
+                if (end >= 0) {
+                    section.insert(pageSize >= 0 ? pageSize : end, "<w:type w:val=\"continuous\"/>");
+                }
             }
             docxContext->setSectPrContent(section);
         }
         m_paragraphBreakAfter.push(merged.attribute(QStringLiteral("fo:break-after")));
+        if (bodyParagraph && !m_dropCapParagraph && m_insideListItem == 0) {
+            for (auto it = ancestry.crbegin(); it != ancestry.crend(); ++it) {
+                auto *properties = static_cast<KoOdfParagraphProperties *>((*it)->properties("style:paragraph-properties"));
+                if (properties && properties->dropCap()) {
+                    m_dropCapParagraph = std::make_unique<DropCapParagraph>(
+                        writer, properties->dropCap()->attributes, m_paragraphBreakAfter.size());
+                    writer = &m_dropCapParagraph->writer;
+                    docxContext->m_documentWriter = writer;
+                    break;
+                }
+            }
+        }
         writer->startElement("w:p");
         if (!m_insideFootnote) {
             docxContext->m_insideParagraph = true;
@@ -226,10 +407,45 @@ void OdfTextReaderDocxBackend::elementTextP(KoXmlStreamReader &reader, OdfReader
             extras.tabStops = docxContext->tabStopsForStyle(textStyle);
         }
 
-        writer->startElement("w:pPr");
         KoOdfStyle *style = textStyle.isEmpty() ? nullptr : docxContext->styleManager()->style(textStyle, "paragraph");
-        if (style) {
-            KoOdfStyleProperties *parProperties = &merged;
+        const auto *paragraphProperties = style ? style->properties("style:paragraph-properties") : nullptr;
+        const bool plainEmpty = paragraphProperties
+            && paragraphProperties->attribute("calligra:docx-plain-empty-paragraph") == QLatin1String("true");
+        if (!plainEmpty) {
+            writer->startElement("w:pPr");
+        }
+        if (style && !plainEmpty) {
+            KoOdfStyleProperties direct;
+            auto *styleManager = docxContext->styleManager();
+            KoOdfStyle *base = style->isFromStylesXml() ? style : styleManager->style(style->parent(), "paragraph");
+            KoOdfStyleProperties inherited;
+            const auto inherit = [&inherited, &paragraphKeys](KoOdfStyle *ancestor) {
+                if (const auto *properties = ancestor->properties("style:paragraph-properties")) {
+                    for (const auto &key : paragraphKeys) {
+                        const auto value = properties->attribute(key);
+                        if (!value.isEmpty()) {
+                            inherited.setAttribute(key, value);
+                        }
+                    }
+                }
+            };
+            for (auto *defaults : styleManager->defaultStyles()) {
+                if (defaults->isFromStylesXml() && defaults->family() == QLatin1String("paragraph")) {
+                    inherit(defaults);
+                }
+            }
+            for (auto *ancestor : std::as_const(ancestry)) {
+                if (ancestor == style && ancestor != base) {
+                    break;
+                }
+                inherit(ancestor);
+            }
+            for (const auto &key : paragraphKeys) {
+                const auto value = merged.attribute(key);
+                if (!value.isEmpty() && value != inherited.attribute(key)) {
+                    direct.setAttribute(key, value);
+                }
+            }
             m_currentParagraphTextProperties = style->properties("style:text-properties");
             m_currentParagraphParent = style->parent();
 
@@ -237,20 +453,20 @@ void OdfTextReaderDocxBackend::elementTextP(KoXmlStreamReader &reader, OdfReader
             // entries. Automatic styles live in content.xml, so use
             // their named parent as the base style and keep their direct
             // formatting inline below.
-            const QString wordStyleId = style->isFromStylesXml() ? style->name() : m_currentParagraphParent;
-            if (!wordStyleId.isEmpty()) {
+            const QString wordStyleId = base ? DocxStyleHelper::paragraphStyleId(base) : m_currentParagraphParent;
+            if (!wordStyleId.isEmpty() && wordStyleId != QLatin1String("Normal")) {
                 writer->startElement("w:pStyle");
                 writer->addAttribute("w:val", wordStyleId);
                 writer->endElement(); // w:pStyle
             }
-            DocxStyleHelper::handleParagraphStyles(parProperties, writer, extras);
-            writer->startElement("w:rPr");
-            DocxStyleHelper::handleTextStyles(m_currentParagraphTextProperties, writer);
-            writer->endElement(); // w:rPr
-        } else {
+            DocxStyleHelper::handleParagraphStyles(&direct, writer, extras);
+            writeRunProperties(writer, m_currentParagraphTextProperties, {});
+        } else if (!plainEmpty) {
             DocxStyleHelper::handleParagraphStyles(nullptr, writer, extras);
         }
-        writer->endElement(); // w:pPr
+        if (!plainEmpty) {
+            writer->endElement(); // w:pPr
+        }
         if (merged.attribute(QStringLiteral("fo:break-before")) == QLatin1String("column")) {
             writer->startElement("w:r"); writer->startElement("w:br");
             writer->addAttribute("w:type", "column"); writer->endElement(); writer->endElement();
@@ -271,6 +487,12 @@ void OdfTextReaderDocxBackend::elementTextP(KoXmlStreamReader &reader, OdfReader
             writer->addAttribute("w:type", breakAfter); writer->endElement(); writer->endElement();
         }
         writer->endElement(); // w:p
+        if (m_dropCapParagraph && writer == &m_dropCapParagraph->writer
+            && m_paragraphBreakAfter.size() + 1 == m_dropCapParagraph->depth) {
+            docxContext->m_documentWriter = m_dropCapParagraph->output;
+            m_dropCapParagraph->flush();
+            m_dropCapParagraph.reset();
+        }
         if (!m_insideFootnote) {
             docxContext->m_insideParagraph = false;
         }
@@ -491,7 +713,9 @@ static void parseBorder(const QString &border, QString *style, int *size, QStrin
     QString width;
     QString odfStyle;
     for (const QString &part : parts) {
-        if (part.startsWith(QLatin1Char('#'))) {
+        if (part == QLatin1String("auto")) {
+            color->clear();
+        } else if (part.startsWith(QLatin1Char('#'))) {
             *color = part.mid(1);
         } else if (part.endsWith(QLatin1String("pt")) || part.endsWith(QLatin1String("in")) || part.endsWith(QLatin1String("cm"))
                    || part.endsWith(QLatin1String("mm"))) {
@@ -700,6 +924,9 @@ static bool hasAnyBorder(KoOdfStyleProperties *properties)
     if (!properties) {
         return false;
     }
+    if (!properties->attribute("calligra:table-borders").isEmpty()) {
+        return true;
+    }
     for (const char *side : {"top", "left", "bottom", "right"}) {
         const QString border = borderForEdge(properties, side);
         if (!border.isEmpty() && border != QLatin1String("none")) {
@@ -712,9 +939,19 @@ static bool hasAnyBorder(KoOdfStyleProperties *properties)
 void OdfTextReaderDocxBackend::writeTableBorders(KoOdfStyleProperties *properties, KoXmlWriter *writer)
 {
     writer->startElement("w:tblBorders");
+    const auto imported = properties->attribute("calligra:table-borders").split(QLatin1Char('|'));
+    int index = 0;
     for (const char *side : {"w:top", "w:left", "w:bottom", "w:right", "w:insideH", "w:insideV"}) {
         const char *odfSide = side + 2; // skip the "w:" prefix
         QString border = borderForEdge(properties, odfSide);
+        if (border.isEmpty() && imported.size() == 6) {
+            border = imported.at(index);
+            if (border.isEmpty()) {
+                ++index;
+                continue;
+            }
+        }
+        ++index;
         if (border == QLatin1String("none")) {
             border.clear();
         }
@@ -774,11 +1011,32 @@ void OdfTextReaderDocxBackend::elementTableTable(KoXmlStreamReader &reader, OdfR
         if (!tableStyle.isEmpty()) {
             if (KoOdfStyle *style = docxContext->styleManager()->style(tableStyle, "table")) {
                 tableProperties = style->properties("style:table-properties");
+                const QString master = style->masterPageName();
+                if (m_tables.size() == 1 && !m_insideFootnote && !m_insideEndnote
+                    && docxContext->outputPart() == QLatin1StringView("word/document.xml")
+                    && !master.isEmpty() && master != docxContext->activeMasterPage
+                    && docxContext->masterPageSections.contains(master)) {
+                    if (m_bodyHasContent) {
+                        writer->startElement("w:p");
+                        writer->startElement("w:pPr");
+                        writer->addCompleteElement(docxContext->sectPrContent().constData());
+                        writer->endElement();
+                        writer->endElement();
+                    }
+                    docxContext->activeMasterPage = master;
+                    docxContext->setSectPrContent(docxContext->masterPageSections.value(master));
+                }
             }
         }
 
         writer->startElement("w:tbl");
         writer->startElement("w:tblPr");
+        const auto styleId = tableProperties ? tableProperties->attribute("calligra:docx-table-style-id") : QString();
+        if (!styleId.isEmpty()) {
+            writer->startElement("w:tblStyle");
+            writer->addAttribute("w:val", styleId);
+            writer->endElement();
+        }
 
         // A table that was dragged away from its place in the text flow is a
         // floating table for Word: it needs an explicit position (w:tblpPr).
@@ -812,8 +1070,16 @@ void OdfTextReaderDocxBackend::elementTableTable(KoXmlStreamReader &reader, OdfR
                 relativeWidth = qRound(relWidth.chopped(1).toDouble() * 50.0);
             }
         }
+        const QString autoFit = tableProperties ? tableProperties->attribute("calligra:table-autofit") : QString();
         writer->startElement("w:tblW");
-        if (relativeWidth > 0) {
+        state.autoFitContents = autoFit == QLatin1String("contents");
+        if (state.autoFitContents) {
+            writer->addAttribute("w:w", 0);
+            writer->addAttribute("w:type", "auto");
+        } else if (autoFit == QLatin1String("window")) {
+            writer->addAttribute("w:w", 5000);
+            writer->addAttribute("w:type", "pct");
+        } else if (relativeWidth > 0) {
             writer->addAttribute("w:w", relativeWidth);
             writer->addAttribute("w:type", "pct");
         } else if (hasWidth) {
@@ -844,12 +1110,26 @@ void OdfTextReaderDocxBackend::elementTableTable(KoXmlStreamReader &reader, OdfR
         }
         if (hasAnyBorder(tableProperties)) {
             writeTableBorders(tableProperties, writer);
+            const auto edges = tableProperties->attribute("calligra:table-borders").split(QLatin1Char('|'));
+            if (edges.size() == 6 && !edges.first().isEmpty() && edges.first() != QLatin1String("none")
+                && std::all_of(edges.begin(), edges.end(), [&edges](const QString &edge) { return edge == edges.first(); })) {
+                state.uniformTableBorder = edges.first();
+            }
         }
         // w:tblLayout must come after w:tblBorders / w:shd in the schema.
-        if (hasWidth || relativeWidth > 0) {
+        if (!autoFit.isEmpty() || hasWidth || relativeWidth > 0) {
             writer->startElement("w:tblLayout");
-            writer->addAttribute("w:type", "fixed");
+            writer->addAttribute("w:type", autoFit.isEmpty() ? "fixed" : "autofit");
             writer->endElement(); // w:tblLayout
+        }
+        if (styleId == QLatin1String("GridTable4-Accent1")) {
+            writer->startElement("w:tblLook");
+            writer->addAttribute("w:val", "04A0");
+            writer->addAttribute("w:firstRow", 1);
+            writer->addAttribute("w:firstColumn", 1);
+            writer->addAttribute("w:noHBand", 0);
+            writer->addAttribute("w:noVBand", 1);
+            writer->endElement();
         }
         writer->endElement(); // w:tblPr
 
@@ -1017,6 +1297,17 @@ void OdfTextReaderDocxBackend::elementTableTableRow(KoXmlStreamReader &reader, O
             writer->endElement(); // w:tblHeader
             --state.headerRowsRemaining;
         }
+        const auto rowRevision = reader.attributes().value("calligra:row-revision");
+        if (rowRevision == QLatin1StringView("ins") || rowRevision == QLatin1StringView("del")) {
+            writer->startElement(rowRevision == QLatin1StringView("ins") ? "w:ins" : "w:del");
+            writer->addAttribute("w:id", ++m_nextRevisionId);
+            writer->addAttribute("w:author", reader.attributes().value("calligra:revision-author").toString());
+            const auto date = reader.attributes().value("calligra:revision-date");
+            if (!date.isEmpty()) {
+                writer->addAttribute("w:date", date.toString());
+            }
+            writer->endElement();
+        }
         trPrWriter->endElement(); // w:trPr
     } else {
         if (m_tables.isEmpty()) {
@@ -1058,8 +1349,11 @@ void OdfTextReaderDocxBackend::elementTableTableCell(KoXmlStreamReader &reader, 
             }
         }
 
-        writer->startElement("w:tc");
+        writer->startElement("w:tc", false);
         writer->startElement("w:tcPr");
+        if (!m_tables.isEmpty() && m_tables.top().autoFitContents) {
+            columnWidth = 0;
+        }
         writer->startElement("w:tcW");
         writer->addAttribute("w:w", columnWidth);
         writer->addAttribute("w:type", columnWidth > 0 ? "dxa" : "auto");
@@ -1081,7 +1375,29 @@ void OdfTextReaderDocxBackend::elementTableTableCell(KoXmlStreamReader &reader, 
             if (KoOdfStyle *style = docxContext->styleManager()->style(cellStyle, "table-cell")) {
                 KoOdfStyleProperties *properties = style->properties("style:table-cell-properties");
                 if (properties) {
-                    if (hasAnyBorder(properties)) {
+                    const QString inherited = m_tables.isEmpty() ? QString() : m_tables.top().uniformTableBorder;
+                    bool inheritsBorders = !inherited.isEmpty();
+                    if (inheritsBorders) {
+                        QString inheritedStyle, inheritedColor;
+                        int inheritedSize = 0;
+                        parseBorder(inherited, &inheritedStyle, &inheritedSize, &inheritedColor);
+                        for (const char *side : {"top", "left", "bottom", "right"}) {
+                            const QString edge = borderForEdge(properties, side);
+                            if (edge.isEmpty()) {
+                                continue;
+                            }
+                            QString cellStyle, cellColor;
+                            int cellSize = 0;
+                            parseBorder(edge, &cellStyle, &cellSize, &cellColor);
+                            const bool inheritedBlack = inheritedColor.isEmpty() && cellColor == QLatin1String("000000");
+                            if (edge == QLatin1String("none") || cellStyle != inheritedStyle || cellSize != inheritedSize
+                                || (cellColor != inheritedColor && !inheritedBlack)) {
+                                inheritsBorders = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (hasAnyBorder(properties) && !inheritsBorders) {
                         writeCellBorders(properties, writer);
                     }
                     const QString background = properties->attribute("fo:background-color");
@@ -1093,34 +1409,42 @@ void OdfTextReaderDocxBackend::elementTableTableCell(KoXmlStreamReader &reader, 
                         writer->endElement(); // w:shd
                     }
                     const QString sharedPadding = properties->attribute("fo:padding");
-                    const auto paddingFor = [properties, &sharedPadding](const char *side) {
+                    const auto paddingFor = [properties, &sharedPadding](const char *side, qint64 defaultTwips) {
                         QString value = properties->attribute(QStringLiteral("fo:padding-%1").arg(QLatin1String(side)));
                         if (value.isEmpty()) {
                             value = sharedPadding;
                         }
                         qint64 twips = 0;
-                        return toTwipsValue(value, &twips) ? twips : 0;
+                        return toTwipsValue(value, &twips) ? twips : defaultTwips;
                     };
-                    const qint64 topPadding = paddingFor("top");
-                    const qint64 leftPadding = paddingFor("left");
-                    const qint64 bottomPadding = paddingFor("bottom");
-                    const qint64 rightPadding = paddingFor("right");
-                    if (topPadding || leftPadding || bottomPadding || rightPadding) {
+                    // The default DOCX table cell margins are 0.075 inches horizontally and zero vertically.
+                    // Word measures AutoFit contents differently unless the horizontal margins are explicit.
+                    const qint64 horizontalDefault = !m_tables.isEmpty() && m_tables.top().autoFitContents ? 0 : 108;
+                    const qint64 topPadding = paddingFor("top", 0);
+                    const qint64 leftPadding = paddingFor("left", horizontalDefault);
+                    const qint64 bottomPadding = paddingFor("bottom", 0);
+                    const qint64 rightPadding = paddingFor("right", horizontalDefault);
+                    if (topPadding || bottomPadding || leftPadding != horizontalDefault || rightPadding != horizontalDefault) {
                         writer->startElement("w:tcMar");
-                        const auto writeMargin = [writer](const char *element, qint64 value) {
-                            if (value == 0) {
-                                return;
+                        const auto writeMargin = [writer](const char *element, qint64 value, qint64 defaultValue) {
+                            if (value != defaultValue) {
+                                writer->startElement(element);
+                                writer->addAttribute("w:w", static_cast<int>(value));
+                                writer->addAttribute("w:type", "dxa");
+                                writer->endElement();
                             }
-                            writer->startElement(element);
-                            writer->addAttribute("w:w", static_cast<int>(value));
-                            writer->addAttribute("w:type", "dxa");
-                            writer->endElement();
                         };
-                        writeMargin("w:top", topPadding);
-                        writeMargin("w:left", leftPadding);
-                        writeMargin("w:bottom", bottomPadding);
-                        writeMargin("w:right", rightPadding);
+                        writeMargin("w:top", topPadding, 0);
+                        writeMargin("w:left", leftPadding, horizontalDefault);
+                        writeMargin("w:bottom", bottomPadding, 0);
+                        writeMargin("w:right", rightPadding, horizontalDefault);
                         writer->endElement(); // w:tcMar
+                    }
+                    const auto rotation = properties->attribute("style:rotation-angle").toInt();
+                    if (rotation == 90 || rotation == 270) {
+                        writer->startElement("w:textDirection");
+                        writer->addAttribute("w:val", rotation == 90 ? "btLr" : "tbRl");
+                        writer->endElement();
                     }
                     const QString verticalAlign = properties->attribute("style:vertical-align");
                     if (!verticalAlign.isEmpty()) {
@@ -1182,8 +1506,11 @@ void OdfTextReaderDocxBackend::elementTableCoveredTableCell(KoXmlStreamReader &r
         return;
     }
 
-    writer->startElement("w:tc");
+    writer->startElement("w:tc", false);
     writer->startElement("w:tcPr");
+    if (!m_tables.isEmpty() && m_tables.top().autoFitContents) {
+        columnWidth = 0;
+    }
     writer->startElement("w:tcW");
     writer->addAttribute("w:w", columnWidth);
     writer->addAttribute("w:type", columnWidth > 0 ? "dxa" : "auto");
@@ -1243,8 +1570,11 @@ void OdfTextReaderDocxBackend::elementTextS(KoXmlStreamReader &reader, OdfReader
     endRun(docxContext);
 }
 
-void OdfTextReaderDocxBackend::trackedChanges(KoXmlStreamReader &reader, OdfReaderContext *)
+void OdfTextReaderDocxBackend::trackedChanges(KoXmlStreamReader &reader, OdfReaderContext *context)
 {
+    if (auto *docxContext = dynamic_cast<OdfReaderDocxContext *>(context)) {
+        docxContext->recordRevisions = reader.attributes().value("text:track-changes") == QLatin1String("true");
+    }
     QString id;
     Revision revision;
     QVector<QString> styles;
@@ -1259,7 +1589,7 @@ void OdfTextReaderDocxBackend::trackedChanges(KoXmlStreamReader &reader, OdfRead
             if (tag == QLatin1String("text:changed-region")) {
                 id = reader.attributes().value(QStringLiteral("text:id")).toString();
                 revision = Revision();
-                revision.wordId = m_revisions.size() + 1;
+                revision.wordId = ++m_nextRevisionId;
                 styles.clear();
             } else if (tag == QLatin1String("text:deletion") || tag == QLatin1String("text:insertion")) {
                 revision.type = tag;
@@ -1713,13 +2043,7 @@ void OdfTextReaderDocxBackend::startRun(const KoXmlStreamAttributes &attributes,
 {
     KoXmlWriter *writer = currentWriter(docxContext);
 
-    if (m_writeComment && !m_insideComment && !m_insideFootnote) {
-        writer->startElement("w:commentRangeStart");
-        writer->addAttribute("w:id", m_commentIndex);
-        writer->endElement(); // w:commentRangeStart
-    }
     writer->startElement("w:r");
-    writer->startElement("w:rPr");
     KoOdfStyleProperties properties;
     if (!m_currentParagraphParent.isEmpty()) {
         DocxStyleHelper::inheritTextStyles(&properties, m_currentParagraphParent, docxContext->styleManager());
@@ -1743,7 +2067,9 @@ void OdfTextReaderDocxBackend::startRun(const KoXmlStreamAttributes &attributes,
         for (KoOdfStyle *style : chain) {
             if (auto *textProperties = style->properties("style:text-properties"))
                 properties.copyPropertiesFrom(*textProperties);
-            if (style->isFromStylesXml()) wordStyleId = style->name();
+            if (style->isFromStylesXml() && style->displayName() != QLatin1String("Default Paragraph Font")) {
+                wordStyleId = style->name();
+            }
         }
     };
     // Text within a note must not inherit the span enclosing its body marker.
@@ -1751,14 +2077,7 @@ void OdfTextReaderDocxBackend::startRun(const KoXmlStreamAttributes &attributes,
     for (int i = firstSpan; i < m_spanStyles.size(); ++i)
         applyCharacterStyle(m_spanStyles.at(i));
     applyCharacterStyle(attributes.value("text:style-name").toString());
-    if (!wordStyleId.isEmpty()) {
-        writer->startElement("w:rStyle");
-        writer->addAttribute("w:val", wordStyleId);
-        writer->endElement();
-    }
-    DocxStyleHelper::handleTextStyles(&properties, writer);
-
-    writer->endElement(); // w:rPr
+    writeRunProperties(writer, &properties, wordStyleId);
     if (!m_insideFootnote) {
         docxContext->m_insideRun = true;
     }
@@ -1773,16 +2092,4 @@ void OdfTextReaderDocxBackend::endRun(OdfReaderDocxContext *docxContext)
         docxContext->m_insideRun = false;
     }
 
-    if (m_writeComment && !m_insideComment && !m_insideFootnote) {
-        writer->startElement("w:commentRangeEnd");
-        writer->addAttribute("w:id", m_commentIndex);
-        writer->endElement(); // w:commentRangeEnd
-        writer->startElement("w:r");
-        writer->startElement("w:commentReference");
-        writer->addAttribute("w:id", m_commentIndex);
-        writer->endElement(); // w:commentReference
-        writer->endElement(); // w:r
-        ++m_commentIndex;
-        m_writeComment = false;
-    }
 }

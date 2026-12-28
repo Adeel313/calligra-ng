@@ -6,7 +6,6 @@
 
 #include "ChangeListLevelCommand.h"
 
-#include "TextTool.h"
 #include <KLocalizedString>
 #include <KoList.h>
 #include <KoListLevelProperties.h>

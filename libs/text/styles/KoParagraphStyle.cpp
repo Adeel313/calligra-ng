@@ -1274,6 +1274,11 @@ void KoParagraphStyle::loadOdf(const KoXmlElement *element, KoShapeLoadingContex
     context.styleStack().setTypeProperties("paragraph"); // load all style attributes from "style:paragraph-properties"
 
     loadOdfProperties(scontext); // load the KoParagraphStyle from the stylestack
+    const auto directProperties = KoXml::namedItemNS(*element, KoXmlNS::style, "paragraph-properties");
+    const QString docxStyleId = directProperties.attributeNS(KoXmlNS::calligra, "docx-style-id", QString());
+    if (!docxStyleId.isEmpty()) {
+        setProperty(DocxStyleId, docxStyleId);
+    }
 
     context.styleStack().restore();
 }
@@ -1363,6 +1368,10 @@ static ParagraphBorderData parseParagraphBorderData(const QString &dataString, c
 void KoParagraphStyle::loadOdfProperties(KoShapeLoadingContext &scontext)
 {
     KoStyleStack &styleStack = scontext.odfLoadingContext().styleStack();
+
+    if (styleStack.property(KoXmlNS::calligra, "docx-plain-empty-paragraph") == QLatin1String("true")) {
+        setProperty(DocxPlainEmptyParagraph, true);
+    }
 
     // in 1.6 this was defined at KoParagLayout::loadOasisParagLayout(KoParagLayout&, KoOasisContext&)
     const QString writingMode(styleStack.property(KoXmlNS::style, "writing-mode"));
@@ -1728,6 +1737,7 @@ void KoParagraphStyle::loadOdfProperties(KoShapeLoadingContext &scontext)
     KoXmlElement dropCap(styleStack.childNode(KoXmlNS::style, "drop-cap"));
     if (!dropCap.isNull()) {
         setDropCaps(true);
+        setProperty(DropCapsInMargin, dropCap.attributeNS(KoXmlNS::calligra, "in-margin") == QLatin1String("true"));
         const QString length = dropCap.attributeNS(KoXmlNS::style, "length", QString("1"));
         if (length.toLower() == "word") {
             setDropCapsLength(0); // 0 indicates drop caps of the whole first word
@@ -2239,6 +2249,10 @@ void KoParagraphStyle::saveOdf(KoGenStyle &style, KoShapeSavingContext &context)
                 style.addProperty("style:vertical-align", "middle", KoGenStyle::ParagraphType);
             else if (valign == VAlignTop)
                 style.addProperty("style:vertical-align", "top", KoGenStyle::ParagraphType);
+        } else if (key == DocxStyleId && !style.isDefaultStyle() && !d->name.isEmpty()) {
+            style.addProperty("calligra:docx-style-id", value(DocxStyleId).toString(), KoGenStyle::ParagraphType);
+        } else if (key == DocxPlainEmptyParagraph) {
+            style.addProperty("calligra:docx-plain-empty-paragraph", "true", KoGenStyle::ParagraphType);
         } else if (key == Shadow) {
             style.addProperty("style:shadow", shadow().saveOdf());
         }
@@ -2300,6 +2314,9 @@ void KoParagraphStyle::saveOdf(KoGenStyle &style, KoShapeSavingContext &context)
         buf.open(QIODevice::WriteOnly);
         KoXmlWriter elementWriter(&buf, indentation);
         elementWriter.startElement("style:drop-cap");
+        if (propertyBoolean(DropCapsInMargin)) {
+            elementWriter.addAttribute("calligra:in-margin", "true");
+        }
         elementWriter.addAttribute("style:lines", QString::number(dropCapsLines()));
         elementWriter.addAttribute("style:length", dropCapsLength() == 0 ? "word" : QString::number(dropCapsLength()));
         if (dropCapsDistance())

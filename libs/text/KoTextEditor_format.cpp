@@ -328,6 +328,39 @@ void KoTextEditor::setTextBackgroundColor(const QColor &color)
     d->updateState(KoTextEditor::Private::NoOp);
 }
 
+void KoTextEditor::setTextHighlightColor(const QColor &color)
+{
+    if (isEditProtected()) {
+        return;
+    }
+    class Highlighter : public CharFormatVisitor
+    {
+    public:
+        explicit Highlighter(const QColor &color)
+            : m_color(color)
+        {
+        }
+        void visit(QTextCharFormat &format) const override
+        {
+            const QColor previousHighlight(format.stringProperty(KoCharacterStyle::TextHighlight));
+            const QBrush background = format.background();
+            const bool showingHighlight = previousHighlight.isValid() && background.color() == previousHighlight;
+            QString shading = format.stringProperty(KoCharacterStyle::TextHighlightShading);
+            if (!showingHighlight && background.style() != Qt::NoBrush) {
+                shading = background.color().name();
+            }
+            format.setProperty(KoCharacterStyle::TextHighlight, m_color.isValid() ? m_color.name() : QStringLiteral("none"));
+            format.setProperty(KoCharacterStyle::TextHighlightShading, shading);
+            const QColor displayColor = m_color.isValid() ? m_color : QColor(shading);
+            format.setBackground(displayColor.isValid() ? QBrush(displayColor) : QBrush());
+        }
+    private:
+        QColor m_color;
+    };
+    const Highlighter highlighter(color);
+    CharFormatVisitor::visitSelection(this, highlighter, kundo2_i18n("Set Text Highlight"));
+}
+
 void KoTextEditor::setTextColor(const QColor &color)
 {
     if (isEditProtected()) {

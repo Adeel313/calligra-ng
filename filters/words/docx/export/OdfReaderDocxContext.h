@@ -91,6 +91,7 @@ public:
     QString activeMasterPage;
     //! True when at least one even-page header/footer was exported.
     bool evenAndOddHeaders = false;
+    bool recordRevisions = false;
 
     /** Tab stops of a paragraph style, already serialized as a <w:tabs>
      *  element.  Empty when the style (or its ancestors) define none. */

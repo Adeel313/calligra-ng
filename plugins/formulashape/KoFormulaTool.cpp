@@ -733,6 +733,11 @@ void KoFormulaTool::setupActions()
                       "<munderover><mo>&#x2211;</mo><mrow/><mrow/></munderover>",
                       koIconNameCStr("sum"));
     addTemplateAction(i18n("Insert function"), "insert_function", "<mrow><mi>sin</mi><mrow/></mrow>", koIconNameCStr("func"));
+    addTemplateAction(i18n("Insert limit"), "insert_limit",
+                      "<munder><mo>lim</mo><mrow/></munder>", koIconNameCStr("func"));
+    addTemplateAction(i18n("Insert infinity"), "insert_infinity", "<mo>&#x221E;</mo>", koIconNameCStr("insert-text"));
+    addTemplateAction(i18n("Insert pi"), "insert_pi", "<mi>&#x03C0;</mi>", koIconNameCStr("insert-text"));
+    addTemplateAction(i18n("Insert partial differential"), "insert_partial_differential", "<mo>&#x2202;</mo>", koIconNameCStr("insert-text"));
     addTemplateAction(i18n("Insert accent"),
                       "insert_accent",
                       "<mover><mrow><mrow/></mrow><mo>&#x2D9;</mo></mover>",

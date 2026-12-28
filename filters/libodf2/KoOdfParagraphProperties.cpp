@@ -58,6 +58,11 @@ KoOdfParagraphProperties::~KoOdfParagraphProperties()
     delete d;
 }
 
+const KoOdfStyleDropCap *KoOdfParagraphProperties::dropCap() const
+{
+    return d->dropCap;
+}
+
 void KoOdfParagraphProperties::clear()
 {
     KoOdfStyleProperties::clear();

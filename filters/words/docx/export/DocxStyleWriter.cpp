@@ -11,6 +11,8 @@
 // Qt
 #include <QBuffer>
 #include <QByteArray>
+#include <algorithm>
+#include <utility>
 
 // Calligra
 #include <KoOdfStyle.h>
@@ -100,7 +102,11 @@ void DocxStyleWriter::read(const QMap<int, QString> &tocStyles)
         if (family == "paragraph") {
             m_documentWriter->startElement("w:style");
             m_documentWriter->addAttribute("w:type", "paragraph");
-            m_documentWriter->addAttribute("w:styleId", style->name());
+            const auto styleId = DocxStyleHelper::paragraphStyleId(style);
+            m_documentWriter->addAttribute("w:styleId", styleId);
+            if (styleId == QLatin1String("Normal")) {
+                m_documentWriter->addAttribute("w:default", 1);
+            }
             m_documentWriter->startElement("w:name");
             QString displayName = style->displayName();
             if (displayName.isEmpty()) {
@@ -110,7 +116,8 @@ void DocxStyleWriter::read(const QMap<int, QString> &tocStyles)
             m_documentWriter->endElement(); // w:name
             if (!parent.isEmpty()) {
                 m_documentWriter->startElement("w:basedOn");
-                m_documentWriter->addAttribute("w:val", parent);
+                auto *base = manager->style(parent, "paragraph");
+                m_documentWriter->addAttribute("w:val", base ? DocxStyleHelper::paragraphStyleId(base) : parent);
                 m_documentWriter->endElement(); // w:basedOn
             }
             m_documentWriter->startElement("w:pPr");
@@ -187,6 +194,57 @@ void DocxStyleWriter::read(const QMap<int, QString> &tocStyles)
         m_documentWriter->startElement("w:rPr");
         DocxStyleHelper::handleTextStyles(&textProperties, m_documentWriter);
         m_documentWriter->endElement();
+        m_documentWriter->endElement();
+    }
+    const bool usesGridAccent = std::any_of(styles.cbegin(), styles.cend(), [](KoOdfStyle *style) {
+        if (const auto *properties = style->properties("style:table-properties")) {
+            return properties->attribute("calligra:docx-table-style-id") == QLatin1String("GridTable4-Accent1");
+        }
+        return false;
+    });
+    if (usesGridAccent) {
+        m_documentWriter->startElement("w:style");
+        m_documentWriter->addAttribute("w:type", "table");
+        m_documentWriter->addAttribute("w:styleId", "GridTable4-Accent1");
+        m_documentWriter->startElement("w:name");
+        m_documentWriter->addAttribute("w:val", "Grid Table 4 Accent 1");
+        m_documentWriter->endElement();
+        const auto borders = [this](const char *element, bool header) {
+            m_documentWriter->startElement(element);
+            for (const char *edge : {"w:top", "w:left", "w:bottom", "w:right", "w:insideH", "w:insideV"}) {
+                m_documentWriter->startElement(edge);
+                const bool interior = QByteArrayView(edge).startsWith("w:inside");
+                m_documentWriter->addAttribute("w:val", header && interior ? "nil" : "single");
+                if (!header || !interior) {
+                    m_documentWriter->addAttribute("w:sz", 4);
+                    m_documentWriter->addAttribute("w:color", header ? "156082" : "45B0E1");
+                    m_documentWriter->addAttribute("w:themeColor", "accent1");
+                    if (!header) {
+                        m_documentWriter->addAttribute("w:themeTint", "99");
+                    }
+                }
+                m_documentWriter->endElement();
+            }
+            m_documentWriter->endElement();
+        };
+        m_documentWriter->startElement("w:tblPr");
+        borders("w:tblBorders", false);
+        m_documentWriter->endElement();
+        for (const auto &band : {std::pair{"firstRow", "156082"}, std::pair{"band1Horz", "C1E4F5"}}) {
+            const bool header = QByteArrayView(band.first) == "firstRow";
+            m_documentWriter->startElement("w:tblStylePr");
+            m_documentWriter->addAttribute("w:type", band.first);
+            m_documentWriter->startElement("w:tcPr");
+            if (header) {
+                borders("w:tcBorders", true);
+            }
+            m_documentWriter->startElement("w:shd");
+            m_documentWriter->addAttribute("w:val", "clear");
+            m_documentWriter->addAttribute("w:fill", band.second);
+            m_documentWriter->endElement();
+            m_documentWriter->endElement();
+            m_documentWriter->endElement();
+        }
         m_documentWriter->endElement();
     }
     m_documentWriter->endElement(); // w:styles

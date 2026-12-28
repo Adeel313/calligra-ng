@@ -48,8 +48,16 @@ void InsertTableColumnCommand::redo()
         QTextTableCell cell = m_table->cellAt(*m_textEditor->cursor());
         m_column = cell.column() + (m_right ? 1 : 0);
         m_style = carsManager.columnStyle(cell.column());
+        m_textEditor->cursor()->beginEditBlock();
         m_table->insertColumns(m_column, 1);
         carsManager.insertColumns(m_column, 1, m_style);
+
+        auto format = m_table->format();
+        const auto width = format.width();
+        if (width.type() == QTextLength::FixedLength && m_style.columnWidth() > 0) {
+            format.setWidth(QTextLength(QTextLength::FixedLength, width.rawValue() + m_style.columnWidth()));
+            m_table->setFormat(format);
+        }
 
         if (m_right && m_column == m_table->columns() - 1) {
             // Copy the cell style. for the bottomright cell which Qt doesn't
@@ -58,5 +66,6 @@ void InsertTableColumnCommand::redo()
             cell = m_table->cellAt(m_table->rows() - 1, m_column);
             cell.setFormat(format);
         }
+        m_textEditor->cursor()->endEditBlock();
     }
 }

@@ -10,6 +10,10 @@
 #include <KoBibliographyInfo.h>
 #include <KoElementReference.h>
 #include <KoGenStyles.h>
+#include <KoGenChanges.h>
+#include <changetracker/KoChangeTracker.h>
+#include <changetracker/KoChangeTrackerElement.h>
+#include <QTextDocumentFragment>
 #include <KoInlineTextObjectManager.h>
 #include <KoList.h>
 #include <KoListLevelProperties.h>
@@ -445,7 +449,11 @@ void KoTextWriter::Private::saveParagraph(const QTextBlock &block, int from, int
 
     openTagRegion(KoTextWriter::Private::ParagraphOrHeader, blockTagInformation);
 
-    QString styleName = saveParagraphStyle(block);
+    QTextBlockFormat formatForStyle = block.blockFormat();
+    if (!block.text().isEmpty()) {
+        formatForStyle.clearProperty(KoParagraphStyle::DocxPlainEmptyParagraph);
+    }
+    QString styleName = saveParagraphStyle(formatForStyle, QTextCursor(block).blockCharFormat());
     if (!styleName.isEmpty())
         writer->addAttribute("text:style-name", styleName);
 
@@ -480,6 +488,12 @@ void KoTextWriter::Private::saveParagraph(const QTextBlock &block, int from, int
         }
     }
 
+    auto *tracker = sharedData && sharedData->hasGenChanges() ? KoTextDocument(block.document()).changeTracker() : nullptr;
+    const auto writeRevision = [this](const char *tag, const QString &name) {
+        writer->startElement(tag);
+        writer->addAttribute("text:change-id", name);
+        writer->endElement();
+    };
     QString previousFragmentLink;
     // stores the end position of the last fragment, is position of the block without any fragment at all
     int lastEndPosition = block.position();
@@ -496,6 +510,41 @@ void KoTextWriter::Private::saveParagraph(const QTextBlock &block, int from, int
                 // Close the current text:a
                 closeTagRegion();
                 previousFragmentLink.clear();
+            }
+
+            QString insertionName;
+            const int changeId = charFormat.intProperty(KoCharacterStyle::ChangeTrackerId);
+            auto *revision = tracker && changeId ? tracker->elementById(changeId) : nullptr;
+            if (revision && !revision->acceptedRejected()) {
+                if (revision->getChangeType() == KoGenChange::InsertChange) {
+                    KoGenChange change;
+                    tracker->saveInlineChange(changeId, change);
+                    insertionName = sharedData->genChanges().insert(change);
+                } else if (revision->getChangeType() == KoGenChange::DeleteChange) {
+                    KoGenChange change;
+                    tracker->saveInlineChange(changeId, change);
+                    QByteArray bytes;
+                    QBuffer buffer(&bytes);
+                    buffer.open(QIODevice::WriteOnly);
+                    KoXmlWriter deletionWriter(&buffer);
+                    QTextDocument deleted;
+                    QTextCursor cursor(&deleted);
+                    if (charFormat.boolProperty(KoCharacterStyle::ImportedDeletionMarker)) {
+                        cursor.insertFragment(revision->getDeleteData());
+                    } else {
+                        QTextCharFormat plain = charFormat;
+                        plain.clearProperty(KoCharacterStyle::ChangeTrackerId);
+                        cursor.insertText(currentFragment.text(), plain);
+                    }
+                    KoTextDocument(&deleted).setStyleManager(styleManager);
+                    context.setXmlWriter(deletionWriter);
+                    KoTextWriter(context).write(&deleted, 0);
+                    context.setXmlWriter(*writer);
+                    change.addChildElement(QStringLiteral("deleteChangeXml"), QString::fromUtf8(bytes));
+                    writeRevision("text:change", sharedData->genChanges().insert(change));
+                    lastEndPosition = fragmentEnd;
+                    continue;
+                }
             }
 
             if (charFormat.isAnchor() && charFormat.anchorHref() != previousFragmentLink) {
@@ -521,6 +570,9 @@ void KoTextWriter::Private::saveParagraph(const QTextBlock &block, int from, int
                 openTagRegion(KoTextWriter::Private::Span, linkTagInformation);
             }
 
+            if (!insertionName.isEmpty()) {
+                writeRevision("text:change-start", insertionName);
+            }
             KoInlineTextObjectManager *textObjectManager = KoTextDocument(document).inlineTextObjectManager();
             KoInlineObject *inlineObject = textObjectManager ? textObjectManager->inlineTextObject(charFormat) : nullptr;
             // If we are in an inline object
@@ -669,6 +721,9 @@ void KoTextWriter::Private::saveParagraph(const QTextBlock &block, int from, int
                 closeTagRegion();
             } // if (inlineObject)
 
+            if (!insertionName.isEmpty()) {
+                writeRevision("text:change-end", insertionName);
+            }
             previousCharFormat = charFormat;
             lastEndPosition = fragmentEnd;
         }
@@ -805,6 +860,15 @@ void KoTextWriter::Private::saveTable(QTextTable *table, QHash<QTextList *, QStr
     for (int r = firstRow; r <= lastRow; r++) {
         TagInformation tableRowInformation;
         tableRowInformation.setTagName("table:table-row");
+        const auto anchor = table->cellAt(r, 0);
+        if (anchor.row() == r) {
+            const auto revision = anchor.format().property(KoTableCellStyle::ImportedRowRevision).toMap();
+            if (!revision.isEmpty()) {
+                tableRowInformation.addAttribute("calligra:row-revision", revision.value(QStringLiteral("type")).toString());
+                tableRowInformation.addAttribute("calligra:revision-author", revision.value(QStringLiteral("author")).toString());
+                tableRowInformation.addAttribute("calligra:revision-date", revision.value(QStringLiteral("date")).toString());
+            }
+        }
         KoTableRowStyle rowStyle = tcarManager.rowStyle(r);
         if (!rowStyle.isEmpty()) {
             QString rowStyleName = saveTableRowStyle(rowStyle, r, tableStyleName);

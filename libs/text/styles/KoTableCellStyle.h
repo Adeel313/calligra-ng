@@ -88,7 +88,8 @@ public:
         CellIsProtected ///< boolean, if true, the cell is protected against edits
                         /// It's not really a property of KoTableCellStyle but defined here for convenience
             ,
-        LastCellStyleProperty
+        LastCellStyleProperty,
+        ImportedRowRevision
     };
 
     /// Constructor
