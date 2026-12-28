@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)][string]$PublisherDisplayName,
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+\.0$')][string]$Version,
     [Parameter(Mandatory)][string]$Output,
-    [string]$AiModel
+    [string]$AiModel,
+    [string]$AiRuntime
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,6 +21,25 @@ $modelFile = if ($AiModel) {
         throw 'The optional AI payload must be a GGUF file.'
     }
     $file
+}
+$aiFiles = @()
+if ($AiRuntime -or $modelFile) {
+    if (!$AiRuntime -or !$modelFile -or $modelFile.Name -ne 'MiniCPM5-2B-Words-Q4_K_M.gguf') {
+        throw 'Provide both the AI runtime directory and the fine-tuned MiniCPM5 Words GGUF.'
+    }
+    $aiRoot = (Resolve-Path -LiteralPath $AiRuntime).Path
+    $aiFiles = @('companion\CalligraAiRuntime.dll', 'companion\LICENSE.txt',
+        'benchmarks\MiniCPM5-LICENSE.txt', 'benchmarks\MiniCPM5-FINE-TUNE-NOTICE.txt')
+    $aiFiles += @('llama-server.exe', 'llama-server-impl.dll', 'llama-common.dll', 'llama.dll',
+        'mtmd.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-rpc.dll', 'libomp.dll',
+        'LICENSE-llama.cpp', 'LICENSE-LLVM-OpenMP') | ForEach-Object { "llama\$_" }
+    $aiFiles += Get-ChildItem -LiteralPath (Join-Path $aiRoot 'llama') -File -Filter 'ggml-cpu-*.dll' |
+        ForEach-Object { "llama\$($_.Name)" }
+    foreach ($file in $aiFiles + 'llama\ggml-cpu-x64.dll') {
+        if (!(Test-Path -LiteralPath (Join-Path $aiRoot $file) -PathType Leaf)) {
+            throw "Missing AI runtime file: $file"
+        }
+    }
 }
 if ([IO.Path]::GetExtension($outputPath) -ne '.msix' -or (Test-Path -LiteralPath $outputPath)) {
     throw 'Output must be a new .msix file.'
@@ -67,7 +87,10 @@ try {
         }
     }
     if ($modelFile) {
-        $mapping.Add(('"{0}" "ai\{1}"' -f $modelFile.FullName, $modelFile.Name))
+        $mapping.Add(('"{0}" "ai\benchmarks\{1}"' -f $modelFile.FullName, $modelFile.Name))
+        foreach ($file in $aiFiles) {
+            $mapping.Add(('"{0}" "ai\{1}"' -f (Join-Path $aiRoot $file), $file))
+        }
     }
 
     $applications = foreach ($app in $apps) {
