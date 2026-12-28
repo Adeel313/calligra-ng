@@ -6,13 +6,21 @@ param(
     [Parameter(Mandatory)][string]$Publisher,
     [Parameter(Mandatory)][string]$PublisherDisplayName,
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+\.0$')][string]$Version,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [string]$AiModel
 )
 
 $ErrorActionPreference = 'Stop'
 $runtimePath = (Resolve-Path -LiteralPath $Runtime).Path
 $sdkTool = (Resolve-Path -LiteralPath $MakeAppx).Path
 $outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
+$modelFile = if ($AiModel) {
+    $file = Get-Item -LiteralPath $AiModel
+    if ($file.PSIsContainer -or $file.Extension -ne '.gguf') {
+        throw 'The optional AI payload must be a GGUF file.'
+    }
+    $file
+}
 if ([IO.Path]::GetExtension($outputPath) -ne '.msix' -or (Test-Path -LiteralPath $outputPath)) {
     throw 'Output must be a new .msix file.'
 }
@@ -54,9 +62,12 @@ try {
     $mapping.Add('[Files]')
     foreach ($file in Get-ChildItem -LiteralPath $runtimePath -File -Recurse -Force) {
         $relative = $file.FullName.Substring($runtimePath.TrimEnd('\').Length + 1)
-        if ($relative -ne 'bin\calligralauncher.exe') {
+        if ($relative -ne 'bin\calligralauncher.exe' -and $relative -notlike 'ai\*') {
             $mapping.Add(('"{0}" "{1}"' -f $file.FullName, $relative))
         }
+    }
+    if ($modelFile) {
+        $mapping.Add(('"{0}" "ai\{1}"' -f $modelFile.FullName, $modelFile.Name))
     }
 
     $applications = foreach ($app in $apps) {
