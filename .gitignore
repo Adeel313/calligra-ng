@@ -60,3 +60,4 @@ plugins/textediting/autocorrection/libs/autotests/data/empty-generated.xml
 __pycache__/
 *.pyc
 /ai/
+/AGENTS.md
