@@ -1,4 +1,7 @@
 # Builds an unsigned x64 MSIX for Microsoft Store submission.
+# Stage Calligra libraries and their dependent plugins from the same Release build.
+# In particular, rebuild the XLSX, PPTX, and DOCX import plugins after OOXML reader
+# header changes. A plugin from an older build may load and then crash during import.
 param(
     [Parameter(Mandatory)][string]$Runtime,
     [Parameter(Mandatory)][string]$MakeAppx,
