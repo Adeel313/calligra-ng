@@ -6293,8 +6293,8 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_color()
 {
     READ_PROLOGUE
     const QXmlStreamAttributes attrs(attributes());
-    READ_ATTR(val)
-    //! @todo more styles
+    // Some producers specify a theme color without a fallback value.
+    TRY_READ_ATTR(val)
     const QColor themed = docxThemeColor(m_context->themes,
                                          attrs.value(QUALIFIED_NAME(themeColor)).toString(),
                                          attrs.value(QUALIFIED_NAME(themeTint)).toString(),
@@ -6303,7 +6303,7 @@ KoFilter::ConversionStatus DocxXmlDocumentReader::read_color()
         m_currentTextStyleProperties->setForeground(QBrush(themed));
     } else if (val == MsooXmlReader::constAuto) {
         m_currentTextStyle.addProperty("style:use-window-font-color", "true");
-    } else {
+    } else if (!val.isEmpty()) {
         QColor color(MSOOXML::Utils::ST_HexColorRGB_to_QColor(val));
         if (color.isValid()) {
             m_currentTextStyleProperties->setForeground(QBrush(color));
