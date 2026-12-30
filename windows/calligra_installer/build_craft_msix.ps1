@@ -85,7 +85,7 @@ try {
     $mapping.Add('[Files]')
     foreach ($file in Get-ChildItem -LiteralPath $runtimePath -File -Recurse -Force) {
         $relative = $file.FullName.Substring($runtimePath.TrimEnd('\').Length + 1)
-        if ($relative -ne 'bin\calligralauncher.exe' -and $relative -notlike 'ai\*') {
+        if ($relative -ne 'bin\calligralauncher.exe' -and $relative -notlike 'ai\*' -and $file.Name -notlike '*.dll.loaded-*') {
             $mapping.Add(('"{0}" "{1}"' -f $file.FullName, $relative))
         }
     }
@@ -161,8 +161,8 @@ $($applications -join "`n")
 } finally {
     # The directory was created for this invocation under the system temp folder.
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-    $resolvedWork = (Resolve-Path -LiteralPath $work).Path
-    if ($resolvedWork.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) {
+    $resolvedWork = (Resolve-Path -LiteralPath $work -ErrorAction SilentlyContinue).Path
+    if ($resolvedWork -and $resolvedWork.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) {
         Remove-Item -LiteralPath $resolvedWork -Recurse -Force
     }
 }
