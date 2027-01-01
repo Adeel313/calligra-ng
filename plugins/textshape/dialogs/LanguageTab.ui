@@ -21,7 +21,7 @@
       </widget>
      </item>
      <item>
-      <widget class="KListWidgetSearchLine" name="languageListSearchLine"/>
+      <widget class="QLineEdit" name="languageListSearchLine"/>
      </item>
     </layout>
    </item>
@@ -30,18 +30,6 @@
    </item>
   </layout>
  </widget>
- <customwidgets>
-  <customwidget>
-   <class>KListWidgetSearchLine</class>
-   <extends>KLineEdit</extends>
-   <header>klistwidgetsearchline.h</header>
-  </customwidget>
-  <customwidget>
-   <class>KLineEdit</class>
-   <extends>QLineEdit</extends>
-   <header>klineedit.h</header>
-  </customwidget>
- </customwidgets>
  <resources/>
  <connections/>
 </ui>

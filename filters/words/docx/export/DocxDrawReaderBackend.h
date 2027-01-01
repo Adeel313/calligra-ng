@@ -54,6 +54,11 @@ private:
         QByteArray richText;
         QString fill;
         QString stroke;
+        QString writingMode;
+        QString bevel;
+        QString glowTheme;
+        qreal glowRadius = 0;
+        bool shadow = false;
         QString vmlPath;
         QString vmlCoordSize;
         bool flipH = false;
@@ -106,6 +111,7 @@ private:
     QHash<QString, QByteArray> m_inlineMath;
     QString m_frameFill;
     QString m_frameStroke;
+    QString m_frameWritingMode;
     //! True once the current frame produced a drawing, so a text box is only
     //! added for frames that have nothing else to show.
     bool m_frameDrewDrawing = false;

@@ -12,7 +12,9 @@
 #include <ui_CharacterHighlighting.h>
 
 #include "KoCharacterStyle.h"
-#include <kfontchooser.h>
+class QFontComboBox;
+class QDoubleSpinBox;
+class QCheckBox;
 
 class QColor;
 
@@ -63,7 +65,12 @@ private:
 
     Ui::CharacterHighlighting widget;
 
-    KFontChooser *m_fontChooser;
+    QFont selectedFont() const;
+    QFontComboBox *m_fontFamily;
+    QDoubleSpinBox *m_fontSize;
+    QCheckBox *m_bold;
+    QCheckBox *m_italic;
+    QFont m_initialFont;
 
     bool m_underlineInherited;
     bool m_strikeoutInherited;

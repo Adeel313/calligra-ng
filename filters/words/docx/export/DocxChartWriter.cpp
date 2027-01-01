@@ -61,6 +61,7 @@ void title(QXmlStreamWriter &writer, const QDomElement &element)
     writer.writeEndElement();
     writer.writeEndElement();
     writer.writeEndElement();
+    value(writer, QStringLiteral("c:overlay"), QStringLiteral("0"));
     writer.writeEndElement();
 }
 
@@ -371,6 +372,14 @@ QByteArray writeDocxChart(const QByteArray &odfChart, const QString &workbookRel
             writer.writeEndElement();
             writer.writeEndElement();
         }
+        if (type == QLatin1String("line")) {
+            const auto symbols = attribute(properties(source), QStringLiteral("symbol-type"));
+            if (symbols.isEmpty() || symbols == QLatin1String("none")) {
+                writer.writeStartElement(QStringLiteral("c:marker"));
+                value(writer, QStringLiteral("c:symbol"), QStringLiteral("none"));
+                writer.writeEndElement();
+            }
+        }
         if (scatter) {
             const bool bubble = type == QLatin1String("bubble");
             const auto domains = source.elementsByTagNameNS(ChartNs, QStringLiteral("domain"));
@@ -405,6 +414,15 @@ QByteArray writeDocxChart(const QByteArray &odfChart, const QString &workbookRel
             }
             cachedReference(writer, QStringLiteral("c:val"), values, true, columns);
         }
+        const auto labelNumber = attribute(properties(source), QStringLiteral("data-label-number"));
+        if (labelNumber == QLatin1String("value") || labelNumber == QLatin1String("value-and-percentage")) {
+            writer.writeStartElement(QStringLiteral("c:dLbls"));
+            if (type == QLatin1String("bar") && attribute(plotProperties, QStringLiteral("stacked")) != QLatin1String("true")) {
+                value(writer, QStringLiteral("c:dLblPos"), QStringLiteral("outEnd"));
+            }
+            value(writer, QStringLiteral("c:showVal"), QStringLiteral("1"));
+            writer.writeEndElement();
+        }
         writer.writeEndElement(); // ser
     }
     if (type == QLatin1String("ring")) {
@@ -423,17 +441,37 @@ QByteArray writeDocxChart(const QByteArray &odfChart, const QString &workbookRel
             writer.writeStartElement(QStringLiteral("c:scaling"));
             value(writer, QStringLiteral("c:orientation"), QStringLiteral("minMax"));
             writer.writeEndElement();
+            value(writer, QStringLiteral("c:delete"), QStringLiteral("0"));
             value(writer, QStringLiteral("c:axPos"), i == 0 ? QStringLiteral("b") : QStringLiteral("l"));
             const auto axes = plot.elementsByTagNameNS(ChartNs, QStringLiteral("axis"));
             for (int axisIndex = 0; axisIndex < axes.size(); ++axisIndex) {
                 const QDomElement axis = axes.at(axisIndex).toElement();
                 if (attribute(axis, QStringLiteral("dimension")) == (i == 0 ? QLatin1String("x") : QLatin1String("y"))) {
+                    const auto grids = axis.elementsByTagNameNS(ChartNs, QStringLiteral("grid"));
+                    for (int gridIndex = 0; gridIndex < grids.size(); ++gridIndex) {
+                        if (attribute(grids.at(gridIndex).toElement(), QStringLiteral("class")) == QLatin1String("minor")) {
+                            writer.writeStartElement(QStringLiteral("c:minorGridlines"));
+                            writer.writeStartElement(QStringLiteral("c:spPr"));
+                            writer.writeStartElement(QStringLiteral("a:ln"));
+                            writer.writeAttribute(QStringLiteral("w"), QStringLiteral("9525"));
+                            writer.writeStartElement(QStringLiteral("a:solidFill"));
+                            value(writer, QStringLiteral("a:srgbClr"), QStringLiteral("D9D9D9"));
+                            writer.writeEndElement();
+                            writer.writeEndElement();
+                            writer.writeEndElement();
+                            writer.writeEndElement();
+                            break;
+                        }
+                    }
                     title(writer, child(axis, ChartNs, QStringLiteral("title")));
                     break;
                 }
             }
             value(writer, QStringLiteral("c:crossAx"), i == 0 ? QStringLiteral("200") : QStringLiteral("100"));
             value(writer, QStringLiteral("c:crosses"), QStringLiteral("autoZero"));
+            if (!categorical) {
+                value(writer, QStringLiteral("c:crossBetween"), QStringLiteral("between"));
+            }
             writer.writeEndElement();
         }
     }

@@ -14,6 +14,11 @@
 #include <KoText.h>
 
 #include <QFontDatabase>
+#include <QFontComboBox>
+#include <QDoubleSpinBox>
+#include <QCheckBox>
+#include <QFormLayout>
+#include <QSignalBlocker>
 #include <QMessageBox>
 #include <QStringList>
 #include <QTextCharFormat>
@@ -31,11 +36,17 @@ CharacterHighlighting::CharacterHighlighting(QWidget *parent)
 {
     widget.setupUi(this);
 
-    QStringList list = KFontChooser::createFontList(KFontChooser::ScalableFonts);
-    m_fontChooser = new KFontChooser(KFontChooser::ShowDifferences, this);
-    m_fontChooser->setFontListItems(list);
-    m_fontChooser->setSampleBoxVisible(false);
-    widget.fontLayout->addWidget(m_fontChooser);
+    m_fontFamily = new QFontComboBox(this);
+    m_fontFamily->setFontFilters(QFontComboBox::ScalableFonts);
+    m_fontSize = new QDoubleSpinBox(this);
+    m_fontSize->setRange(1, 999);
+    m_bold = new QCheckBox(i18n("Bold"), this);
+    m_italic = new QCheckBox(i18n("Italic"), this);
+    auto *fontOptions = new QFormLayout;
+    fontOptions->addRow(i18n("Font family:"), m_fontFamily);
+    fontOptions->addRow(i18n("Size (pt):"), m_fontSize);
+    fontOptions->addRow(m_bold, m_italic);
+    widget.fontLayout->addLayout(fontOptions, 0, 0);
 
     widget.capitalizationList->addItems(capitalizationList());
     widget.underlineStyle->addItems(KoText::underlineTypeList());
@@ -59,8 +70,14 @@ CharacterHighlighting::CharacterHighlighting(QWidget *parent)
 
     connect(widget.positionList, &QComboBox::activated, this, &CharacterHighlighting::positionChanged);
 
-    connect(m_fontChooser, &KFontChooser::fontSelected, this, &CharacterHighlighting::fontChanged);
-    connect(m_fontChooser, &KFontChooser::fontSelected, this, &CharacterHighlighting::charStyleChanged);
+    const auto updateFont = [this] {
+        Q_EMIT fontChanged(selectedFont());
+        Q_EMIT charStyleChanged();
+    };
+    connect(m_fontFamily, &QFontComboBox::currentFontChanged, this, updateFont);
+    connect(m_fontSize, &QDoubleSpinBox::valueChanged, this, updateFont);
+    connect(m_bold, &QCheckBox::toggled, this, updateFont);
+    connect(m_italic, &QCheckBox::toggled, this, updateFont);
 
     const QIcon clearIcon = koIcon("edit-clear");
     widget.resetTextColor->setIcon(clearIcon);
@@ -71,6 +88,20 @@ CharacterHighlighting::CharacterHighlighting(QWidget *parent)
     connect(widget.resetBackground, &QAbstractButton::clicked, this, &CharacterHighlighting::clearBackgroundColor);
     connect(widget.enableText, &QAbstractButton::toggled, this, &CharacterHighlighting::textToggled);
     connect(widget.enableBackground, &QAbstractButton::toggled, this, &CharacterHighlighting::backgroundToggled);
+}
+
+QFont CharacterHighlighting::selectedFont() const
+{
+    QFont font = m_initialFont;
+    font.setFamily(m_fontFamily->currentFont().family());
+    font.setPointSizeF(m_fontSize->value());
+    if (font.bold() != m_bold->isChecked()) {
+        font.setBold(m_bold->isChecked());
+    }
+    if (font.italic() != m_italic->isChecked()) {
+        font.setItalic(m_italic->isChecked());
+    }
+    return font;
 }
 
 KoCharacterStyle::LineType CharacterHighlighting::indexToLineType(int index)
@@ -326,7 +357,16 @@ void CharacterHighlighting::setDisplay(KoCharacterStyle *style, bool directForma
     QStringList availableStyles = dbase.styles(font.family());
     if (font.italic() && !(availableStyles.contains(QString("Italic"))) && availableStyles.contains(QString("Oblique")))
         font.setStyle(QFont::StyleOblique);
-    m_fontChooser->setFont(font);
+    const QSignalBlocker familyBlocker(m_fontFamily);
+    const QSignalBlocker sizeBlocker(m_fontSize);
+    const QSignalBlocker boldBlocker(m_bold);
+    const QSignalBlocker italicBlocker(m_italic);
+    m_fontFamily->setCurrentFont(font);
+    m_fontSize->setValue(font.pointSizeF() > 0 ? font.pointSizeF() : 12);
+    m_bold->setChecked(font.bold());
+    m_italic->setChecked(font.italic());
+    m_initialFont = font;
+    m_initialFont = selectedFont();
 
     m_positionInherited = !style->hasProperty(QTextFormat::TextVerticalAlignment);
     switch (style->verticalAlignment()) {
@@ -408,16 +448,18 @@ void CharacterHighlighting::save(KoCharacterStyle *style)
     if (style == nullptr)
         return;
 
-    KFontChooser::FontDiffFlags fontDiff = m_fontChooser->fontDiffFlags();
-    if (fontDiff & KFontChooser::FontDiffFamily) {
-        style->setFontFamily(m_fontChooser->font().family());
+    const auto font = selectedFont();
+    if (font.family() != m_initialFont.family()) {
+        style->setFontFamily(font.family());
     }
-    if (fontDiff & KFontChooser::FontDiffSize) {
-        style->setFontPointSize(m_fontChooser->font().pointSize());
+    if (font.pointSizeF() != m_initialFont.pointSizeF()) {
+        style->setFontPointSize(font.pointSizeF());
     }
-    if (fontDiff & KFontChooser::FontDiffStyle) {
-        style->setFontWeight(m_fontChooser->font().weight());
-        style->setFontItalic(m_fontChooser->font().italic()); // TODO should set style instead of italic
+    if (font.weight() != m_initialFont.weight()) {
+        style->setFontWeight(font.weight());
+    }
+    if (font.italic() != m_initialFont.italic()) {
+        style->setFontItalic(font.italic());
     }
 
     if (!m_underlineInherited) {

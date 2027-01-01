@@ -21,7 +21,6 @@ LanguageTab::LanguageTab(/*KSpell2::Loader::Ptr loader,*/ bool uniqueFormat, QWi
 
     Q_UNUSED(fl);
 
-    widget.languageListSearchLine->setListWidget(widget.languageList);
 
     // TODO use fl
     const QStringList langNames = KoGlobal::listOfLanguages();
@@ -46,6 +45,13 @@ LanguageTab::LanguageTab(/*KSpell2::Loader::Ptr loader,*/ bool uniqueFormat, QWi
             widget.languageList->addItem(*itName);
     }
     connect(widget.languageList, &QListWidget::currentItemChanged, this, &LanguageTab::languageChanged);
+    connect(widget.languageListSearchLine, &QLineEdit::textChanged, this, [this](const QString &filter) {
+        auto *list = widget.languageList;
+        for (int row = 0; row < list->count(); ++row) {
+            auto *item = list->item(row);
+            item->setHidden(!item->text().contains(filter, Qt::CaseInsensitive));
+        }
+    });
 }
 
 LanguageTab::~LanguageTab() = default;

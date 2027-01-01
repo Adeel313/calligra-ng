@@ -296,6 +296,7 @@ void DocxDrawReaderBackend::beginFrame(const KoXmlStreamAttributes &attributes)
     m_frameDrewDrawing = false;
     m_frameFill.clear();
     m_frameStroke.clear();
+    m_frameWritingMode.clear();
     m_frameKey = shapeKey(attributes);
     m_frameName = attributes.value(QStringLiteral("draw:name")).toString();
     if (m_frameName.isEmpty()) {
@@ -330,6 +331,7 @@ void DocxDrawReaderBackend::beginFrame(const KoXmlStreamAttributes &attributes)
             m_frameFill = fillType == QLatin1String("none") ? QString() : properties->attribute(QStringLiteral("draw:fill-color"));
             const QString strokeType = properties->attribute(QStringLiteral("draw:stroke"));
             m_frameStroke = strokeType == QLatin1String("none") ? QString() : properties->attribute(QStringLiteral("svg:stroke-color"));
+            m_frameWritingMode = properties->attribute(QStringLiteral("style:writing-mode"));
         }
     }
     m_framePosX = KoUnit::parseValue(attributes.value(QStringLiteral("svg:x")).toString(), 0.0);
@@ -597,6 +599,10 @@ void DocxDrawReaderBackend::writePrimitive(KoXmlStreamReader &reader, const QStr
             shape.fill = fillType == QLatin1String("none") ? QString() : properties->attribute(QStringLiteral("draw:fill-color"));
             const QString strokeType = properties->attribute(QStringLiteral("draw:stroke"));
             shape.stroke = strokeType == QLatin1String("none") ? QString() : properties->attribute(QStringLiteral("svg:stroke-color"));
+            shape.shadow = properties->attribute(QStringLiteral("calligra:centered-outer-shadow")) == QLatin1String("true");
+            shape.bevel = properties->attribute(QStringLiteral("calligra:bevel-preset"));
+            shape.glowTheme = properties->attribute(QStringLiteral("calligra:glow-theme"));
+            shape.glowRadius = KoUnit::parseValue(properties->attribute(QStringLiteral("calligra:glow-radius")), 0.0);
         }
     }
 
@@ -662,6 +668,7 @@ void DocxDrawReaderBackend::writeTextBoxDrawing(const QString &name)
     shape.richText = m_frameTextBoxContent;
     shape.fill = m_frameFill;
     shape.stroke = m_frameStroke;
+    shape.writingMode = m_frameWritingMode;
     EmbeddedImage drawing;
     drawing.name = name;
     writeDrawing(drawing, false, QString(), &shape);
@@ -1031,6 +1038,60 @@ void DocxDrawReaderBackend::writeDrawing(const EmbeddedImage &image, bool chart,
         writer->addAttribute("w", 12700);
         fill(shape->stroke);
         writer->endElement();
+        const bool glow = shape->glowRadius > 0 && shape->glowRadius <= 99
+            && (shape->glowTheme == QLatin1String("accent1") || shape->glowTheme == QLatin1String("accent2")
+                || shape->glowTheme == QLatin1String("accent3") || shape->glowTheme == QLatin1String("accent4")
+                || shape->glowTheme == QLatin1String("accent5") || shape->glowTheme == QLatin1String("accent6"));
+        if (glow || shape->shadow) {
+            writer->startElement("a:effectLst");
+            if (glow) {
+                writer->startElement("a:glow");
+                writer->addAttribute("rad", qRound(shape->glowRadius * EmusPerPoint));
+                writer->startElement("a:schemeClr");
+                writer->addAttribute("val", shape->glowTheme);
+                writer->startElement("a:satMod");
+                writer->addAttribute("val", 175000);
+                writer->endElement();
+                writer->startElement("a:alpha");
+                writer->addAttribute("val", 40000);
+                writer->endElement();
+                writer->endElement();
+                writer->endElement();
+            }
+            if (shape->shadow) {
+                writer->startElement("a:outerShdw");
+                writer->addAttribute("blurRad", 63500);
+                writer->addAttribute("sx", 102000);
+                writer->addAttribute("sy", 102000);
+                writer->addAttribute("algn", "ctr");
+                writer->startElement("a:prstClr");
+                writer->addAttribute("val", "black");
+                writer->startElement("a:alpha");
+                writer->addAttribute("val", 40000);
+                writer->endElement();
+                writer->endElement();
+                writer->endElement();
+            }
+            writer->endElement();
+        }
+        if (shape->bevel == QLatin1String("angle")) {
+            writer->startElement("a:scene3d");
+            writer->startElement("a:camera");
+            writer->addAttribute("prst", "orthographicFront");
+            writer->endElement();
+            writer->startElement("a:lightRig");
+            writer->addAttribute("rig", "threePt");
+            writer->addAttribute("dir", "t");
+            writer->endElement();
+            writer->endElement();
+            writer->startElement("a:sp3d");
+            writer->startElement("a:bevelT");
+            writer->addAttribute("prst", "angle");
+            writer->addAttribute("w", 76200);
+            writer->addAttribute("h", 76200);
+            writer->endElement();
+            writer->endElement();
+        }
         writer->endElement(); // spPr
         if (!shape->richText.isEmpty()) {
             // Already converted paragraphs and tables, e.g. the contents of a
@@ -1059,6 +1120,9 @@ void DocxDrawReaderBackend::writeDrawing(const EmbeddedImage &image, bool chart,
         }
         writer->startElement("wps:bodyPr");
         writer->addAttribute("anchor", "ctr");
+        if (shape->writingMode == QLatin1String("tb-rl")) {
+            writer->addAttribute("vert", "vert");
+        }
         writer->endElement();
         writer->endElement(); // wsp
     } else if (chart) {
