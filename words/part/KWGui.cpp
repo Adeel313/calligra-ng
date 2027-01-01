@@ -620,7 +620,8 @@ static void populateRibbonGroups(QWidget *page,
         buttonLayout->setAlignment(Qt::AlignTop);
         buttonLayout->setHorizontalSpacing(4);
         buttonLayout->setVerticalSpacing(1);
-        const int rows = groupInfo.layout == RibbonGroup::CheckBoxes || groupInfo.layout == RibbonGroup::ZoomButtons ? 3 : 2;
+        const int rows = groupInfo.layout == RibbonGroup::CheckBoxes || groupInfo.layout == RibbonGroup::ZoomButtons
+                || groupInfo.layout == RibbonGroup::IconStacked || groupInfo.layout == RibbonGroup::Clipboard ? 3 : 2;
 
         int buttonIndex = 0;
         for (const auto &[actionName, label] : groupInfo.actions) {
@@ -971,7 +972,7 @@ static void populateQuickHomeGroup(QWidget *page, const RibbonGroup &group, cons
     QHash<QString, QIcon> icons;
     const bool clipboard = group.layout == RibbonGroup::Clipboard;
     const bool singleColumn = group.layout == RibbonGroup::IconStacked;
-    const int rowCount = singleColumn ? qMax(1, int(group.actions.size())) : 2;
+    const int rowCount = singleColumn || clipboard ? 3 : 2;
     int compactIndex = 0;
     for (const auto &[name, label] : group.actions) {
         QAction *action = findAction(name);
@@ -1050,7 +1051,7 @@ static void showRibbonCommandSearch(KWView *view)
     dialog.resize(540, 420);
     auto *layout = new QVBoxLayout(&dialog);
     auto *search = new QLineEdit(&dialog);
-    search->setPlaceholderText(i18n("Search for a command…"));
+    search->setPlaceholderText(i18n("Search for a commandâ€¦"));
     search->setClearButtonEnabled(true);
     search->setAccessibleName(i18n("Search Commands"));
     layout->addWidget(search);
@@ -1482,11 +1483,11 @@ KWGui::KWGui(const QString &viewMode, KWView *parent)
         };
         auto *rotateLeftAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("object-rotate-left")), i18n("Rotate Left"), this);
         rotateLeftAction->setObjectName(QStringLiteral("rotate-left"));
-        rotateLeftAction->setToolTip(i18n("Rotate the selected objects 90° counterclockwise"));
+        rotateLeftAction->setToolTip(i18n("Rotate the selected objects 90Â° counterclockwise"));
         rotateLeftAction->setStatusTip(rotateLeftAction->toolTip());
         auto *rotateRightAction = new QAction(KoRibbonIcons::fromTheme(QStringLiteral("object-rotate-right")), i18n("Rotate Right"), this);
         rotateRightAction->setObjectName(QStringLiteral("rotate-right"));
-        rotateRightAction->setToolTip(i18n("Rotate the selected objects 90° clockwise"));
+        rotateRightAction->setToolTip(i18n("Rotate the selected objects 90Â° clockwise"));
         rotateRightAction->setStatusTip(rotateRightAction->toolTip());
         const auto updateRotateActions = [collectRotatableShapes, rotateLeftAction, rotateRightAction] {
             const bool enabled = !collectRotatableShapes().isEmpty();

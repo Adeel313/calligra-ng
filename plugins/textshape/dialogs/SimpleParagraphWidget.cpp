@@ -373,7 +373,7 @@ QWidget *SimpleParagraphWidget::configureRibbon(bool includeStyles)
         styles->setProperty("ribbonExpandingGroup", true);
         m_ribbonGallery->setFrameShape(QFrame::NoFrame);
         m_ribbonGallery->setMouseTracking(true);
-        m_ribbonGallery->setMinimumWidth(card.width() * 2);
+        m_ribbonGallery->setMinimumWidth(card.width());
         m_ribbonGallery->setMaximumWidth(card.width() * 4);
         m_ribbonGallery->setFixedHeight(card.height() + 4);
         m_ribbonGallery->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);

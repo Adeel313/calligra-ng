@@ -7,7 +7,7 @@ import "qrc:/calligra/words/widgets" as WordsRibbon
 
 RowLayout {
     id: root
-    readonly property int minimumRibbonWidth: 262
+    readonly property int minimumRibbonWidth: 128
     width: implicitWidth
     height: implicitHeight
     spacing: 4
@@ -16,7 +16,7 @@ RowLayout {
         id: gallery
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.minimumWidth: 234
+        Layout.minimumWidth: 100
         Layout.preferredWidth: 294
         Layout.preferredHeight: 54
         Layout.maximumHeight: 60
@@ -29,7 +29,7 @@ RowLayout {
         model: styleGallery.styles
         Accessible.name: qsTr("Quick Styles")
         delegate: HomeStyleCard {
-            width: Math.max(1, (gallery.width - 2 * gallery.spacing) / 3)
+            width: Math.max(96, (gallery.width - 2 * gallery.spacing) / 3)
             height: gallery.height
             galleryController: styleGallery
             onClicked: styleGallery.activate(modelData.id)
